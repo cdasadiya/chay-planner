@@ -156,7 +156,7 @@ def data_dialog(ui):
         path = ui.store.path.with_name("backup-" + time.strftime("%Y%m%d-%H%M%S") + ".json")
         if path.exists():
             raise ValueError("A backup already exists for this second")
-        atomic_write(path, encode(ws.visible()))
+        atomic_write(path, encode(ws.store.tasks))
         alert(window, "Task backup saved", str(path), Gtk.MessageType.INFO)
 
     area = window.get_content_area()

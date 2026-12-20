@@ -32,16 +32,16 @@ def destination(widget, ui, action):
 
 
 def schedule_text(task):
-    if not task.due:
-        return ""
     day = date.fromisoformat(task.due)
     offset = (day - date.today()).days
     when = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get(offset, day.strftime("%b %-d"))
-    return when + ("  " + task.time if task.time else "")
+    return when + ("  " + task.deadline_time if task.deadline_time else "")
 
 
 def subtitle(task):
     bits = []
+    if task.time:
+        bits.append(task.time + " start")
     if task.project or task.section:
         bits.append(" / ".join(filter(None, [task.project, task.section])))
     if task.tags:
@@ -79,14 +79,15 @@ def task_row(ui, task):
     detail.set_hexpand(True)
     detail.set_halign(Gtk.Align.FILL)
     day = schedule_text(task)
-    due = label(day, "late" if task.due and task.due < ui.day.isoformat() and
-                not task.completed else "timestamp")
-    due.set_tooltip_text("Created " + task.created_at[:16].replace("T", " "))
+    overdue = task.overdue(datetime.now())
+    due = label(("Overdue · " if overdue else "") + day, "late" if overdue else "timestamp")
+    due.set_tooltip_text(f"Deadline {task.due} {task.deadline_time or '23:59'}\n"
+                         "Created " + task.created_at[:16].replace("T", " "))
     badge = label(task.priority, "badge", task.priority.lower())
     badge.set_valign(Gtk.Align.CENTER)
     ink = "#afc9c1" if ui.ws.prefs.get("theme") == "Dark" else "#617573"
     edit = button(glyph("edit", color=ink), "Task details", lambda: ui.edit(task))
-    delete = button(glyph("delete", color=ink), "Delete task", lambda: ui.delete(task))
+    delete = button(glyph("delete", color=ink), "Move to Trash", lambda: ui.delete(task))
     delete.set_sensitive(can_edit)
     dot = label("")
     dot.set_markup(f'<span foreground="{COLORS[task.color]}">●</span>')
@@ -103,6 +104,20 @@ def task_row(ui, task):
     return row
 
 
+def trash_row(ui, task):
+    deleted = datetime.fromisoformat(task.deleted_at).strftime("%b %-d at %H:%M")
+    status = "Completed" if task.completed else "Pending"
+    detail = box(small(task.title, "title-text"),
+                 small(f"{status}   ·   Deleted {deleted}   ·   Due {task.due}"), spacing=4)
+    restore = button(line(symbol("edit-undo"), label("Restore"), spacing=5),
+                     "Restore task", lambda: ui.restore(task), "restore")
+    erase = button(label("Delete permanently"), "Delete permanently",
+                   lambda: ui.erase(task), "erase")
+    restore.set_sensitive(ui.ws.editable(task))
+    erase.set_sensitive(ui.ws.editable(task))
+    return styled(line(detail, restore, erase, spacing=12), "task")
+
+
 def card(ui, task, calendar_view=False):
     title = small(task.title, "finished" if task.completed else "title-text")
     content = box(spacing=4)
@@ -111,6 +126,8 @@ def card(ui, task, calendar_view=False):
             end = datetime.fromisoformat(task.due + " " + task.time) + timedelta(minutes=task.minutes)
             content.add(small(task.time + "–" + end.strftime("%H:%M"), "time-slot"))
         content.add(title)
+        if task.deadline_time:
+            content.add(small("Due " + task.deadline_time, "time-slot"))
     else:
         content.add(title)
         if subtitle(task):
@@ -157,11 +174,6 @@ def calendar_view(ui, tasks, month):
                   button(symbol("go-next"), "Next", lambda: ui.shift(1)),
                   button(label("Today"), "Jump to today", lambda: ui.shift(0)))
     result = box(header, spacing=7)
-    unscheduled = [t for t in tasks if not t.due]
-    if unscheduled:
-        drawer = Gtk.Expander(label=f"Unscheduled  ·  {len(unscheduled)}")
-        drawer.add(box(*(card(ui, t) for t in unscheduled)))
-        result.add(drawer)
     grid = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=4)
     for i, day in enumerate(weeks[0]):
         grid.attach(label(day.strftime("%a"), "caption"), i, 0, 1, 1)

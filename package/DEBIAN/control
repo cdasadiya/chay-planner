@@ -1,5 +1,5 @@
 Package: chay-planner
-Version: 2.0.0-1
+Version: 2.1.0-1
 Architecture: all
 Maintainer: Chaitanya Dasadiya <7426056+cdasadiya@users.noreply.github.com>
 Homepage: https://github.com/cdasadiya/chay-planner
@@ -10,5 +10,5 @@ Replaces: dayleaf, chay-to-do
 Section: utils
 Priority: optional
 Description: Chay Planner offline daily task dashboard
- Manage daily tasks with title search, status filters and completion counts.
+ Plan deadlines with desktop reminders, calendar views and recoverable Trash.
  Tasks are stored in a local JSON file in each user's home directory.

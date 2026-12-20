@@ -23,6 +23,14 @@ def now():
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def today_iso():
+    return date.today().isoformat()
+
+
+def next_month(day):
+    return day.replace(day=1) + timedelta(days=calendar.monthrange(day.year, day.month)[1])
+
+
 def uid():
     return uuid4().hex
 
@@ -41,7 +49,9 @@ class Task:
     completed_at: str = None
     id: str = field(default_factory=uid)
     notes: str = ""
-    due: str = ""
+    due: str = field(default_factory=today_iso)
+    deadline_time: str = ""
+    deleted_at: str = ""
     time: str = ""
     minutes: int = 30
     priority: str = "Medium"
@@ -83,14 +93,24 @@ class Task:
         datetime.fromisoformat(self.created_at)
         if self.completed:
             datetime.fromisoformat(self.completed_at)
-        if self.due and date.fromisoformat(self.due).isoformat() != self.due:
-            raise ValueError("Use YYYY-MM-DD for the date")
+        if not self.due or date.fromisoformat(self.due).isoformat() != self.due:
+            raise ValueError("A deadline date is required. Use YYYY-MM-DD.")
+        if self.deadline_time:
+            if not re.fullmatch(r"[0-9]{2}:[0-9]{2}", self.deadline_time):
+                raise ValueError("Use HH:MM for the deadline time")
+            datetime.strptime(self.deadline_time, "%H:%M")
+        if self.deleted_at:
+            stamp = datetime.fromisoformat(self.deleted_at)
+            if stamp.date().isoformat() != self.deleted_at[:10]:
+                raise ValueError("Invalid deletion date")
         if self.time:
             if not self.due or not re.fullmatch(r"\d\d:\d\d", self.time):
                 raise ValueError("Set a date and use HH:MM for the start")
             datetime.strptime(self.time, "%H:%M")
         if self.reminder:
-            datetime.strptime(self.reminder, "%Y-%m-%d %H:%M")
+            # 2.0 accepted single-digit months, days and hours. Normalize for ISO parsing.
+            parsed = datetime.strptime(self.reminder, "%Y-%m-%d %H:%M")
+            object.__setattr__(self, "reminder", parsed.isoformat(sep=" ", timespec="minutes"))
         if self.priority not in PRIORITIES or self.color not in COLORS or self.repeat not in UNITS:
             raise ValueError("Invalid priority, color or recurrence")
         if not (1 <= self.minutes <= 1440 and 1 <= self.interval <= 999 and 0 <= self.anchor <= 31):
@@ -112,20 +132,32 @@ class Task:
                 raise ValueError("Invalid filename")
             base64.b64decode(item[1], validate=True)
 
+    def expired(self, day):
+        # Compare local calendar months, including when several months were missed.
+        return bool(self.deleted_at and self.deleted_at[:7] < day.isoformat()[:7])
+
+    def overdue(self, clock):
+        if self.completed or self.deleted_at:
+            return False
+        end = datetime.fromisoformat(self.due + "T" + (self.deadline_time or "23:59"))
+        return clock.replace(second=0, microsecond=0, tzinfo=None) > end
+
     def toggle(self):
         return replace(self, completed=not self.completed, doing=False,
                        completed_at=None if self.completed else now())
 
     def on_dashboard(self, today):
+        if self.deleted_at:
+            return False
         if self.completed:
             return self.completed_at[:10] == today or self.due == today
-        return not self.due or self.due <= today
+        return self.due <= today
 
     def log(self, actor, message):
         return replace(self, history=self.history + [f"{now()[:16].replace('T', ' ')}  ·  {actor}  ·  {message}"])
 
-    def following(self, today=None):
-        start = date.fromisoformat(self.due) if self.due else today or date.today()
+    def following(self):
+        start = date.fromisoformat(self.due)
         anchor = self.anchor or start.day
         if self.repeat == "Months":
             year, month = divmod(start.year * 12 + start.month - 1 + self.interval, 12)
@@ -145,7 +177,7 @@ def quick_add(text, today=None):
     """Extract common English dates, times, priorities, owners and labels."""
     today = today or date.today()
     original = text.strip()
-    args = {"tags": []}
+    args = {"tags": [], "due": today.isoformat()}
 
     def capture(pattern):
         nonlocal text
@@ -170,14 +202,15 @@ def quick_add(text, today=None):
             day += timedelta(days=1)
         elif token != "today":
             day = date.fromisoformat(token)
-    clock = capture(r"\b(?:at\s+)?(\d{1,2})(?::(\d\d))?\s*(am|pm)\b|\b(?:at\s+)?(\d{1,2}):(\d\d)\b")
+    clock = capture(r"\b(?:(?:at|by)\s+)?(\d{1,2})(?::(\d\d))?\s*(am|pm)\b|\b(?:(?:at|by)\s+)?(\d{1,2}):(\d\d)\b")
     if clock:
         hour = int(clock[1] or clock[4])
         if clock[3]:
             if not 1 <= hour <= 12:
                 raise ValueError("Use 1–12 with am or pm")
             hour = hour % 12 + (12 if clock[3].lower() == "pm" else 0)
-        args["time"] = f"{hour:02}:{clock[2] or clock[5] or '00'}"
+        deadline = clock[0].lower().startswith("by ") or (when and when[0].lower().startswith("by "))
+        args["deadline_time" if deadline else "time"] = f"{hour:02}:{clock[2] or clock[5] or '00'}"
     if clock or when or repeat:
         args["due"] = day.isoformat()
     priority = capture(r"(?<!\S)!(high|medium|low)\b")
@@ -195,7 +228,7 @@ def quick_add(text, today=None):
             break
         args["tags"].append(tag[1])
     if not text.strip():
-        return Task(original, now())
+        return Task(original, now(), due=today.isoformat())
     return Task(" ".join(text.split()), now(), **args)
 
 
@@ -235,7 +268,7 @@ def select(tasks, day=None, status="All", query="", order="Newest first", includ
     elif order == "Priority":
         rows.sort(key=lambda row: PRIORITIES.index(row[1].priority))
     elif order == "Due date":
-        rows.sort(key=lambda row: (row[1].due or "9999-12-31", row[1].time))
+        rows.sort(key=lambda row: (row[1].due, row[1].deadline_time or "23:59", row[1].time))
     return pending, done, rows
 
 
@@ -259,7 +292,16 @@ def encode(tasks):
 def parse_items(items):
     if not isinstance(items, list):
         raise ValueError("Expected a task list")
-    tasks = [Task(**item) for item in items]
+    tasks = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Expected a task object")
+        if item.get("due") in (None, ""):
+            # Before 2.1 tasks could be unscheduled. Do not backdate pending work.
+            completed = item.get("completed_at")
+            default = completed[:10] if isinstance(completed, str) else today_iso()
+            item = dict(item, due=default)
+        tasks.append(Task(**item))
     if len({t.id for t in tasks}) != len(tasks):
         raise ValueError("Duplicate task IDs")
     return tasks
@@ -283,6 +325,7 @@ class Store:
             except BlockingIOError as error:
                 raise OSError("Chay Planner is already open in another session.") from error
             self._load(legacy_paths)
+            self.purge_expired(date.today())
         except BaseException:
             self.close()
             raise
@@ -320,11 +363,19 @@ class Store:
         else:
             if source != self.path:
                 self.save(self.tasks)
-            elif self.tasks and any("id" not in item for item in items):
-                # Preserve the user's previous JSON verbatim before adding stable IDs.
+            elif any("id" not in item or "deleted_at" not in item or not item.get("due")
+                     for item in items):
+                # Preserve the user's previous JSON verbatim before adding IDs or deadlines.
                 backup = self.path.with_name("before-upgrade-" + uid()[:12] + ".json")
                 atomic_write(backup, raw)
                 self.save(self.tasks)
+
+    def purge_expired(self, day):
+        kept = [task for task in self.tasks if not task.expired(day)]
+        if len(kept) == len(self.tasks):
+            return False
+        self.save(kept)
+        return True
 
     def save(self, tasks):
         atomic_write(self.path, encode(tasks))

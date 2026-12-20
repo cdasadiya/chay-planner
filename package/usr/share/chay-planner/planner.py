@@ -7,7 +7,7 @@ import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-from tasks import atomic_write, encode, uid
+from tasks import atomic_write, encode, now, uid
 
 ROLES = ("Read", "Edit", "Admin")
 SCOPES = ("Today", "All tasks", "Upcoming", "Overdue", "Completed", "Habits", "Following")
@@ -29,7 +29,11 @@ def mentioned(task, name):
                for text in task.comments)
 
 
-def in_scope(task, scope, user, today, group=None):
+def in_scope(task, scope, user, today, group=None, clock=None):
+    if not group and scope == "Trash":
+        return bool(task.deleted_at)
+    if task.deleted_at:
+        return False
     if group:
         kind, value = group
         if kind == "tag":
@@ -37,9 +41,10 @@ def in_scope(task, scope, user, today, group=None):
         return (task.folder, task.project, task.section)[:len(value)] == tuple(value)
     if scope == "Today":
         return task.on_dashboard(today)
-    if scope in ("Upcoming", "Overdue"):
-        return bool(task.due and not task.completed and
-                    (task.due > today if scope == "Upcoming" else task.due < today))
+    if scope == "Upcoming":
+        return not task.completed and task.due > today
+    if scope == "Overdue":
+        return task.overdue(clock or datetime.combine(date.fromisoformat(today), datetime.now().time()))
     if scope == "Completed":
         return task.completed
     if scope == "Habits":
@@ -50,7 +55,7 @@ def in_scope(task, scope, user, today, group=None):
 
 
 def stats(tasks, today):
-    days = [date.fromisoformat(t.completed_at[:10]) for t in tasks if t.completed]
+    days = [date.fromisoformat(t.completed_at[:10]) for t in tasks if t.completed and not t.deleted_at]
     dates = set(days)
     cursor = today if today in dates else today - timedelta(days=1)
     streak = 0
@@ -146,8 +151,23 @@ class Workspace:
     def editable(self, task):
         return self.role(task.project) in ("Admin", "Edit")
 
-    def visible(self):
-        return [t for t in self.store.tasks if self.role(t.project) != "Hidden"]
+    def visible(self, trash=False):
+        return [t for t in self.store.tasks if bool(t.deleted_at) == trash
+                and self.role(t.project) != "Hidden"]
+
+    def from_trash(self, task, *, permanent=False):
+        if not self.editable(task):
+            raise PermissionError("You need edit access to this project")
+        if not task.deleted_at or task not in self.store.tasks:
+            raise ValueError("This task is no longer in Trash")
+        tasks = self.store.tasks.copy()
+        if permanent:
+            tasks.remove(task)
+        else:
+            if task.expired(date.today()):
+                raise ValueError("The monthly cleanup has already removed this task")
+            tasks[tasks.index(task)] = replace(task, deleted_at="").log(self.user, "Restored from Trash")
+        self.store.save(tasks)
 
     def find(self, key):
         return next(t for t in self.visible() if t.id == key)
@@ -155,6 +175,8 @@ class Workspace:
     def apply(self, original, task):
         """Edit, add or delete. Check both sides of project moves."""
         for item in (original, task):
+            if item and item.deleted_at:
+                raise ValueError("Restore this task before editing it")
             if item and not self.editable(item):
                 raise PermissionError("You need edit access to this project")
         tasks = self.store.tasks.copy()
@@ -165,19 +187,21 @@ class Workspace:
         else:
             index = tasks.index(original)
             if task is None:
-                tasks.pop(index)
+                tasks[index] = replace(original, deleted_at=now()).log(self.user, "Moved to Trash")
             else:
                 if task.id != original.id:
                     raise ValueError("Task ID changed")
                 changes = []
                 if task.completed != original.completed:
                     changes.append("Completed" if task.completed else "Reopened")
-                if (task.due, task.time) != (original.due, original.time):
-                    before = f"{original.due} {original.time}".strip() or "unscheduled"
-                    after = f"{task.due} {task.time}".strip() or "unscheduled"
+                if (task.due, task.deadline_time) != (original.due, original.deadline_time):
+                    before = f"{original.due} {original.deadline_time or '23:59'}"
+                    after = f"{task.due} {task.deadline_time or '23:59'}"
                     changes.append(f"Due {before} → {after}")
                     if task.due != original.due:
                         task = replace(task, anchor=0)
+                if (task.time, task.minutes) != (original.time, original.minutes):
+                    changes.append("Updated time block")
                 for key in ("owner", "priority", "project", "repeat"):
                     if getattr(task, key) != getattr(original, key):
                         changes.append(key.title() + " → " + (getattr(task, key) or "none"))
@@ -191,6 +215,8 @@ class Workspace:
         self.store.save(tasks)
 
     def reorder(self, source, target, after):
+        if source.deleted_at or target.deleted_at:
+            raise ValueError("Restore tasks before reordering")
         if source == target:
             return
         if not all(self.editable(t) for t in (source, target)):
@@ -203,6 +229,7 @@ class Workspace:
     def import_tasks(self, received, restore=False):
         if not self.admin:
             raise PermissionError("Only administrators can import or restore")
+        received = [t for t in received if not t.expired(date.today())]
         existing = self.store.tasks
         if existing:
             backup = self.store.path.with_name("before-import-" + uid()[:12] + ".json")

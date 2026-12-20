@@ -51,6 +51,7 @@ class Editor:
                                   left_margin=8, right_margin=8, top_margin=8)
         self.notes.get_buffer().set_text(task.notes)
         self.due = entry(task.due, "YYYY-MM-DD", 11)
+        self.deadline = entry(task.deadline_time, "23:59", 6)
         self.time = entry(task.time, "HH:MM", 6)
         self.minutes = spin(task.minutes, 1440)
         self.reminder = entry(task.reminder, "YYYY-MM-DD HH:MM")
@@ -69,14 +70,15 @@ class Editor:
         picker = button(symbol("x-office-calendar"), "Choose date",
                         lambda: calendar_picker(self.window, self.due))
         self.page("Schedule", box(
-            line(field("Due date", line(self.due, picker)), field("Start", self.time),
-                 field("Minutes", self.minutes)),
+            line(field("Deadline date · required", line(self.due, picker)),
+                 field("Due by · HH:MM", self.deadline)),
+            line(field("Time block start · optional", self.time), field("Minutes", self.minutes)),
             line(field("Repeat every", self.interval), field("Unit", self.repeat), self.habit),
             field("Time reminder · local time", self.reminder),
             button(label("Set reminder at start"), "Use the scheduled start", self.at_start),
             field("Place reminder", self.place),
             label("Use an exact Wi-Fi name or check in from the sidebar.", "caption"),
-            label("Leave the app running or minimized for alerts.", "caption"), spacing=14))
+            label("Keep the window open or minimized for custom alerts.", "caption"), spacing=7))
         self.steps = box(spacing=6)
         for name, done in task.steps:
             self.add_step(name, done)
@@ -187,7 +189,8 @@ class Editor:
             comments.append(f"{now()[:16].replace('T', ' ')}  ·  {self.user}  ·  {title_from(self.comment)}")
         buffer = self.notes.get_buffer()
         return replace(task, title=title_from(self.title), notes=buffer.get_text(*buffer.get_bounds(), True),
-                       due=title_from(self.due), time=title_from(self.time), minutes=self.minutes.get_value_as_int(),
+                       due=title_from(self.due), deadline_time=title_from(self.deadline),
+                       time=title_from(self.time), minutes=self.minutes.get_value_as_int(),
                        priority=self.priority.get_active_text(), color=self.color.get_active_text(),
                        reminder=title_from(self.reminder), place=title_from(self.place),
                        repeat=self.repeat.get_active_text(), interval=self.interval.get_value_as_int(),
