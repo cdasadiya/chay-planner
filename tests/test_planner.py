@@ -19,7 +19,7 @@ class PlannerTests(unittest.TestCase):
         self.store = Store(self.root / "tasks.json")
         self.addCleanup(self.store.close)
         self.ws = Workspace(self.store)
-        self.task = Task("Deck", now(), due="2026-01-31", time="16:00", priority="High",
+        self.task = Task("Deck", now(), due="2026-01-31", time="14:00", deadline_time="16:00", priority="High",
                          folder="Clients", project="Orchid", section="Launch", notes="Review proof",
                          tags=["design"], steps=[["Read", True]], owner="Rita", watchers=["Kai"],
                          comments=["@Mira ready"], files=[["file.txt", "SGk="]])

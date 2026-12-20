@@ -153,8 +153,8 @@ def popup(parent, title, ok="Save", width=430):
     dialog.add_button("Cancel" if ok else "Close", Gtk.ResponseType.CANCEL)
     if ok:
         confirm = dialog.add_button(ok, Gtk.ResponseType.OK)
-        styled(confirm, "destructive-action" if ok in ("Delete", "Restore") else "suggested-action")
-        dialog.set_default_response(Gtk.ResponseType.CANCEL if ok in ("Delete", "Restore")
+        styled(confirm, "destructive-action" if ok in ("Delete", "Restore", "Move to Trash", "Delete permanently") else "suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL if ok in ("Delete", "Restore", "Move to Trash", "Delete permanently")
                                     else Gtk.ResponseType.OK)
     area = dialog.get_content_area()
     area.set_border_width(18)

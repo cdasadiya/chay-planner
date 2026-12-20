@@ -127,8 +127,8 @@ class FilterTests(unittest.TestCase):
     def test_daily_and_history(self):
         old = "2026-01-01T12:00:00+00:00"
         today = "2026-01-02T12:00:00+00:00"
-        tasks = [Task("older", old, True, old), Task("Milk", old),
-                 Task("Fresh milk", today), Task("Straße", old, True, today)]
+        tasks = [Task("older", old, True, old, due=old[:10]), Task("Milk", old, due=old[:10]),
+                 Task("Fresh milk", today, due=today[:10]), Task("Straße", old, True, today, due=old[:10])]
         day = today[:10]
         self.assertEqual(select(tasks, day)[:2], (2, 1))
         self.assertEqual(select(tasks)[:2], (2, 2))

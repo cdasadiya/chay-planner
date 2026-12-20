@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tasks import Task, atomic_write, decode, encode, now
 
-COLUMNS = ("title", "completed", "due", "time", "minutes", "priority", "folder", "project",
+COLUMNS = ("title", "completed", "due", "deadline_time", "time", "minutes", "priority", "folder", "project",
            "section", "tags", "color", "owner", "notes", "created_at", "completed_at")
 
 
@@ -51,6 +51,7 @@ def read_tasks(path):
             fields["completed"] = fields.get("completed", "").lower() in ("true", "yes", "1", "x")
             if fields["completed"]:
                 fields.setdefault("completed_at", now())
+                fields.setdefault("due", fields["completed_at"][:10])
             fields["minutes"] = int(fields.get("minutes", "30"))
             fields["tags"] = split_list(fields.get("tags", ""))
             tasks.append(Task(**fields))

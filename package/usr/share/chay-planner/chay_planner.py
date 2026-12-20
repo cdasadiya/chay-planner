@@ -10,14 +10,14 @@ from pathlib import Path
 from widgets import (Gdk, GdkPixbuf, GLib, Gtk, HERE, ICON, alert, box, button, clear,
                      confirm, dropdown, entry, glyph, guarded, label, line, popup, scroll,
                      small, styled, symbol, title_from)
-from gi.repository import Gio
 from audio import record
 from editor import Editor
+from maintenance import custom_alert_hours, send_notification
 from planner import SCOPES, Workspace, in_scope
-from tasks import ORDERS, Store, Task, now, quick_add, select
+from tasks import ORDERS, Store, Task, next_month, now, quick_add, select
 from tools_ui import (ACCENTS, Focus, accounts, data_dialog, login, plan_day, preferences,
                       save_search)
-from views import board, calendar_view, task_row
+from views import board, calendar_view, task_row, trash_row
 
 DATA = Path.home() / ".local/share/chay-planner/tasks.json"
 LEGACY_DATA = tuple(DATA.parents[1] / name / "tasks.json" for name in ("chay-to-do", "dayleaf"))
@@ -32,6 +32,9 @@ class Dashboard(Gtk.ApplicationWindow):
         self.store = store
         self.ws = workspace or Workspace(store)
         self.day = self.cursor = date.today()
+        self.cleaned = self.day
+        self.minute = datetime.now().replace(second=0, microsecond=0)
+        self.cleanup_failed = False
         self.status = "All"
         self.group = None
         self.mode = "List"
@@ -94,7 +97,7 @@ class Dashboard(Gtk.ApplicationWindow):
                                spacing=6), "counts"))
         self.banner = banner
         body.add(banner)
-        self.entry = styled(entry("", "Add a task, e.g. Submit deck Friday 4pm #work"), "new")
+        self.entry = styled(entry("", "Add a task, e.g. Submit deck by Friday 4pm #work"), "new")
         self.entry.connect("activate", self.add_task)
         self.entry.get_accessible().set_name("New task title")
         self.entry.set_tooltip_text("Enter to add · !high  +Project  @owner  #label · Ctrl+N")
@@ -104,6 +107,11 @@ class Dashboard(Gtk.ApplicationWindow):
                                     button(line(glyph("plus", 19, "white"), label("Add task"), spacing=5),
                                            "Add task (Enter)", self.add_task, "primary"), spacing=8), "composer")
         body.add(self.composer)
+        self.trash_note = styled(line(symbol("user-trash"), small("", "notice")), "trash-note")
+        self.trash_note.set_no_show_all(True)
+        self.trash_note.get_children()[0].show()
+        self.trash_note.get_children()[1].show()
+        body.add(self.trash_note)
         self.filters = styled(Gtk.Box(spacing=3), "filters")
         self.tabs = {}
         for name in ("All", "Pending", "Completed"):
@@ -160,6 +168,8 @@ class Dashboard(Gtk.ApplicationWindow):
     def shortcut(self, _, event):
         if event.state & Gdk.ModifierType.CONTROL_MASK:
             key = Gdk.keyval_to_lower(event.keyval)
+            if self.in_trash and key in (Gdk.KEY_n, Gdk.KEY_d):
+                self.change_scope("Today")
             if key == Gdk.KEY_n and event.state & Gdk.ModifierType.SHIFT_MASK:
                 self.create()
             elif key in (Gdk.KEY_f, Gdk.KEY_n):
@@ -202,6 +212,8 @@ class Dashboard(Gtk.ApplicationWindow):
             nav(self.side, icon, name, lambda n=name: self.change_scope(n),
                 not self.group and self.scope.get_text() == name, count)
 
+        nav(self.side, "user-trash", "Trash", lambda: self.change_scope("Trash"),
+            self.in_trash, len(self.ws.visible(trash=True)))
         saved = self.ws.prefs.get("saved", {})
         if saved:
             self.side.add(label("SAVED VIEWS", "eyebrow"))
@@ -243,13 +255,17 @@ class Dashboard(Gtk.ApplicationWindow):
             nav(self.footer, "avatar-default", self.ws.user + " · Switch", self.switch)
         self.side_panel.show_all()
 
+    @property
+    def in_trash(self):
+        return not self.group and self.scope.get_text() == "Trash"
+
     def change_scope(self, name, group=None):
         self.group = group
         self.scope.set_text("All tasks" if name == "All dates" and not group else name)
         self.scope.set_tooltip_text(name)
         self.status = "All"
         self.search.set_text("")
-        if not group and name in ("Today", "Upcoming", "Overdue", "Completed"):
+        if not group and name in ("Today", "Upcoming", "Overdue", "Completed", "Trash"):
             self.mode = "List"
         self.refresh()
 
@@ -263,6 +279,8 @@ class Dashboard(Gtk.ApplicationWindow):
         self.refresh()
 
     def set_mode(self, mode):
+        if self.in_trash:
+            return
         self.mode = mode
         if mode in ("Week", "Month") and not self.group and self.scope.get_text() == "Today":
             self.scope.set_text("All tasks")
@@ -300,6 +318,17 @@ class Dashboard(Gtk.ApplicationWindow):
         tasks = self.ws.visible()
         scope = self.scope.get_text()
         self.navigation(tasks)
+        if self.in_trash:
+            tasks = self.ws.visible(trash=True)
+            self.mode = "List"
+            date_text = next_month(self.day).strftime("%B %-d, %Y")
+            self.trash_note.get_children()[1].set_text(
+                f"Trash clears automatically on {date_text}. Restore tasks before then.")
+        self.trash_note.set_visible(self.in_trash)
+        self.composer.set_no_show_all(self.in_trash)
+        self.composer.set_visible(not self.in_trash)
+        for mode, tab in self.modes.items():
+            tab.set_sensitive(not self.in_trash or mode == "List")
         pending, done, visible = select(tasks, None, self.status, self.search.get_text(),
                                         self.order.get_text(), lambda t: in_scope(
                                             t, scope, self.ws.user, self.day.isoformat(), self.group))
@@ -324,10 +353,13 @@ class Dashboard(Gtk.ApplicationWindow):
             self.rows.add(calendar_view(self, shown, self.mode == "Month"))
         elif shown:
             for task in shown:
-                self.rows.add(task_row(self, task))
+                self.rows.add(trash_row(self, task) if self.in_trash else task_row(self, task))
         else:
             if self.search.get_text().strip():
                 title, text = "No matching tasks", "Try a different keyword or change the filters."
+            elif self.in_trash:
+                title, text = ("Trash is empty", "Tasks you delete will appear here.") if not tasks else (
+                    "No matching tasks", "Try a different status.")
             elif self.status == "Completed" or scope == "Completed":
                 title, text = "No completed tasks yet", "Check off a task to see it here."
             elif pending + done or scope in ("Overdue", "Upcoming"):
@@ -380,7 +412,7 @@ class Dashboard(Gtk.ApplicationWindow):
     def create(self, day="", start=""):
         def open_editor():
             text = title_from(self.entry)
-            task = self.prepare(Task(text or "New task", now(), due=day, time=start))
+            task = self.prepare(Task(text or "New task", now(), due=day or date.today().isoformat(), time=start))
             editor = Editor(self, task, creating=True)
             editor.title.set_text(text)
             editor.run(self.finish_add)
@@ -391,8 +423,21 @@ class Dashboard(Gtk.ApplicationWindow):
         self.refresh(False)
 
     def delete(self, task):
-        if confirm(self, "Delete task?", f"Delete “{task.title}” and its attachments?", "Delete"):
+        end = next_month(date.today()).strftime("%B %-d, %Y")
+        if confirm(self, "Move task to Trash?", f"Restore it before {end}, when Trash clears.\n\n{task.title}",
+                   "Move to Trash"):
             self.change(task, None)
+
+    def restore(self, task):
+        guarded(self, lambda: self.ws.from_trash(task))
+        self.refresh(False)
+
+    def erase(self, task):
+        if confirm(self, "Delete permanently?",
+                   f"This permanently removes the task and its attachments from the planner. "
+                   f"You cannot undo this action.\n\n{task.title}", "Delete permanently"):
+            guarded(self, lambda: self.ws.from_trash(task, permanent=True))
+            self.refresh(False)
 
     def change(self, task, new):
         guarded(self, lambda: self.ws.apply(task, new))
@@ -424,13 +469,8 @@ class Dashboard(Gtk.ApplicationWindow):
     def notify(self, title, message):
         app = self.get_application()
         if app and app.get_dbus_connection():
-            # Use the installed desktop entry name on both GNOME and freedesktop desktops.
-            message = GLib.markup_escape_text(message)
-            params = GLib.Variant("(susssasa{sv}i)", ("Chay Planner", 0, "chay-planner",
-                title, message, [], {"desktop-entry": GLib.Variant("s", "chay-planner")}, 10000))
-            app.get_dbus_connection().call("org.freedesktop.Notifications",
-                "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-                params, None, Gio.DBusCallFlags.NONE, 3000, None, None)
+            send_notification(app.get_dbus_connection(), title, message, wait=False)
+
 
     def scan(self):
         def finish(place):
@@ -456,13 +496,33 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def tick(self):
         self.focus.tick()
-        if self.day != date.today():
-            self.refresh()
+        clock = datetime.now()
+        minute = clock.replace(second=0, microsecond=0)
+        if (self.cleaned != clock.date() and not self.busy
+                and (not self.cleanup_failed or self.minute != minute)):
+            self.busy = True
+            try:
+                self.store.purge_expired(clock.date())
+                self.cleaned = clock.date()
+                self.cleanup_failed = False
+                self.refresh(False)
+            except OSError as error:
+                if not self.cleanup_failed:
+                    self.cleanup_failed = True
+                    alert(self, "Could not clean up Trash", str(error))
+            finally:
+                self.busy = False
+        if self.minute != minute:
+            previous, self.minute = self.minute, minute
+            # Avoid rebuilding the list during a drag or losing keyboard focus every minute.
+            if any(t.deadline_time and t.overdue(previous) != t.overdue(clock)
+                   for t in self.ws.visible()):
+                self.refresh(False)
         if (self.ticks % 30 == 0 and self.ws.prefs.get("wifi") and not self.scanning
                 and any(t.place and not t.completed for t in self.ws.visible())):
             self.scan()
         self.ticks += 1
-        if self.ticks % 10 != 1 or self.busy:
+        if self.ticks % 10 != 1 or self.busy or not custom_alert_hours(clock):
             return True
         if any(w.get_visible() and w.get_modal() for w in Gtk.Window.list_toplevels()):
             return True
@@ -476,6 +536,8 @@ class Dashboard(Gtk.ApplicationWindow):
     def reminders(self):
         place = self.checkin or self.network
         for task in self.ws.alerts(datetime.now(), place):
+            if not custom_alert_hours(datetime.now()):
+                break
             self.notify("Chay Planner reminder", task.title)
             dialog = popup(self, "Task reminder", "Dismiss")
             dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label("Snooze 10 min")
@@ -494,10 +556,23 @@ def activate(app):
         return
     try:
         store = Store(DATA, legacy_paths=LEGACY_DATA)
-        workspace = Workspace(store)
+        try:
+            workspace = Workspace(store)
+        except Exception:
+            store.close()
+            raise
     except (OSError, ValueError, TypeError, KeyError) as error:
         alert(None, "Could not open your tasks", str(error))
         return
+    # The XDG entry covers subsequent logins. Start it now for a first install.
+    # A per-user lock makes repeated launches harmless.
+    if app.get_dbus_connection():
+        try:
+            subprocess.Popen([sys.executable, "-B", str(HERE / "maintenance.py")],
+                             start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            alert(None, "Could not start background reminders", str(error))
     if not login(None, workspace):
         store.close()
         return

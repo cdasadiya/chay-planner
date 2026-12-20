@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Chay Planner Reminders
+Comment=Show pending task summaries and clear last month's Trash
+TryExec=chay-planner
+Exec=/usr/bin/python3 -B /usr/share/chay-planner/maintenance.py
+Terminal=false
+StartupNotify=false

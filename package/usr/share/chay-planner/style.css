@@ -179,3 +179,14 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
 }
 #chay-planner button:disabled { opacity: .48; }
 #chay-planner.dark button:focus { outline-color: #99e4d2; }
+#chay-planner .trash-note { margin: 16px 0; background: #e8efec; padding: 13px; border-radius: 10px; font-size: 10pt; }
+#chay-planner button.restore, #chay-planner button.erase {
+  background: transparent; box-shadow: none; text-shadow: none; font-size: 9.5pt;
+  border: none; padding: 5px 10px; border-radius: 7px; color: #af3737;
+}
+#chay-planner button.restore { color: ACCENT; background: #e1f3ec; font-weight: 600; }
+#chay-planner button.erase:hover { background: #ffe5e5; }
+#chay-planner button.restore:hover { background: #c6ebdf; }
+#chay-planner.dark .trash-note { background: #2c423b; }
+#chay-planner.dark button.erase { color: #ffb4ad; }
+#chay-planner.dark button.erase:hover { background: #633538; }
