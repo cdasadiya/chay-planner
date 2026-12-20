@@ -6,7 +6,7 @@
 }
 headerbar.bar {
   min-height: 54px;
-  padding: 0 14px 0 24px;
+  padding: 0 14px;
   background: #fff;
   border-bottom: 1px solid #e1e8e6;
   box-shadow: none;
@@ -106,7 +106,15 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
 .empty { padding: 38px 0; color: #637772; font-size: 10pt; }
 .empty-title { color: #24433d; font-size: 13pt; font-weight: bold; }
 #chay-planner .sidebar { background: white; border-right: 1px solid #dfe8e4; padding: 0 10px 10px; }
-#chay-planner .eyebrow { font-size: 8pt; font-weight: 800; letter-spacing: 1.3px; color: #71857e; margin: 20px 0 6px 12px; }
+#chay-planner button.sidebar-toggle { padding: 9px; }
+#chay-planner .sidebar.rail { padding: 10px; }
+#chay-planner .rail button.nav { padding: 9px 0; }
+#chay-planner.compact .sidebar button.nav { padding-top: 6px; padding-bottom: 6px; }
+#chay-planner .rail separator { background: #dfe8e4; margin: 8px 2px; }
+#chay-planner .sidebar-footer { border-top: 1px solid #dfe8e4; padding-top: 8px; }
+#chay-planner.dark .sidebar-footer { border-color: #364c45; }
+#chay-planner.dark .rail separator { background: #364c45; }
+#chay-planner .eyebrow { font-size: 8pt; font-weight: 800; letter-spacing: 1.3px; color: #71857e; margin: 16px 0 5px 12px; }
 #chay-planner button.nav, #chay-planner button.mode, #chay-planner button.task-link,
 #chay-planner button.day-number, #chay-planner button.card, #chay-planner button.event {
   background: transparent; color: inherit; border: 0; box-shadow: none; text-shadow: none;
@@ -190,3 +198,17 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
 #chay-planner.dark .trash-note { background: #2c423b; }
 #chay-planner.dark button.erase { color: #ffb4ad; }
 #chay-planner.dark button.erase:hover { background: #633538; }
+
+/* Notification preferences */
+#notification-settings { background: #f6f8f7; color: #203834; }
+#notification-settings .settings-card { background: #fff; padding: 15px 16px; border: 1px solid #dfe8e4; border-radius: 12px; }
+#notification-settings .option-title { font-size: 11pt; font-weight: 600; }
+#notification-settings .option-detail, #notification-settings .caption { font-size: 9.5pt; color: #586e68; }
+#notification-settings .preview { background: #e7f4ee; color: #185144; padding: 10px; font-weight: 600; border-radius: 7px; }
+#notification-settings .preview.invalid { background: #ffe5e5; color: #9d2323; }
+#notification-settings .weekday { min-width: 0; padding: 4px; }
+#notification-settings button.weekday:checked, #notification-settings switch:checked,
+#notification-settings button.suggested-action { background: ACCENT; color: #fff; text-shadow: none; border-color: ACCENT; }
+#notification-settings.dark { background: #172421; color: #e8f2ef; }
+#notification-settings.dark .settings-card { background: #21332e; border-color: #364c45; }
+#notification-settings.dark .option-detail, #notification-settings.dark .caption { color: #b2c9c0; }

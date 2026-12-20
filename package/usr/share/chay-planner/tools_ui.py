@@ -113,7 +113,10 @@ def preferences(ui):
                               active=prefs.get("parse", True))
     window.get_content_area().add(box(line(field("Appearance", theme), field("Accent", accent)),
                                       compact, prompts, natural, wifi,
-                                      label("Wi-Fi detection uses local network names only.", "caption")))
+                                      label("Wi-Fi detection uses local network names only.", "caption"),
+                                      Gtk.Separator(),
+                                      button(label("Notifications…"), "Notifications",
+                                             lambda: ui.notification_settings(window))))
     window.show_all()
     if window.run() == Gtk.ResponseType.OK:
         guarded(ui, lambda: ws.prefer(theme=theme.get_active_text(), accent=accent.get_active_text(),
@@ -223,8 +226,9 @@ class Focus:
                     counts = self.ui.ws.prefs.get("sessions", {})
                     guarded(self.ui, lambda: self.ui.ws.prefer(
                         sessions={**counts, day: counts.get(day, 0) + 1}))
-                self.ui.notify(self.phase + " finished", "Take a break or start another session.")
-                self.ui.get_display().beep()
+                if self.ui.ws.schedule.enabled and self.ui.ws.personal_alerts.focus:
+                    self.ui.notify(self.phase + " finished", "Take a break or start another session.")
+                    self.ui.get_display().beep()
                 if self.display:
                     self.pause.set_label("Pause")
         text = f"{self.remaining // 60:02}:{self.remaining % 60:02}"

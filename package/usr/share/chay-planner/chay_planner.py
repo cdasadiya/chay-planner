@@ -13,6 +13,7 @@ from widgets import (Gdk, GdkPixbuf, GLib, Gtk, HERE, ICON, alert, box, button, 
 from audio import record
 from editor import Editor
 from maintenance import custom_alert_hours, send_notification
+from notification_ui import NotificationDialog
 from planner import SCOPES, Workspace, in_scope
 from tasks import ORDERS, Store, Task, next_month, now, quick_add, select
 from tools_ui import (ACCENTS, Focus, accounts, data_dialog, login, plan_day, preferences,
@@ -53,7 +54,12 @@ class Dashboard(Gtk.ApplicationWindow):
 
         header = styled(Gtk.HeaderBar(show_close_button=True, title="Chay Planner"), "bar")
         logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ICON), 30, 30, True))
-        header.pack_start(line(logo, label("Chay Planner", "brand"), spacing=10))
+        self.brand = line(logo, label("Chay Planner", "brand"), spacing=8)
+        self.brand.show_all()
+        self.brand.set_no_show_all(True)
+        self.sidebar_toggle = styled(button(symbol("sidebar-show"), "Close sidebar",
+                                            self.toggle_sidebar), "sidebar-toggle")
+        header.pack_start(line(self.brand, self.sidebar_toggle))
         self.modes = {}
         modes = styled(line(spacing=2), "modes")
         for name in MODES:
@@ -74,9 +80,8 @@ class Dashboard(Gtk.ApplicationWindow):
 
         self.side = styled(box(spacing=2), "navigation")
         self.side_panel = styled(box(scroll(self.side), spacing=0), "sidebar")
-        self.side_panel.set_size_request(207, -1)
         self.side_panel.set_hexpand(False)
-        self.footer = box(spacing=1)
+        self.footer = styled(box(spacing=1), "sidebar-footer")
         self.side_panel.add(self.footer)
         body = styled(box(spacing=0), "body")
         body.set_hexpand(True)
@@ -178,6 +183,8 @@ class Dashboard(Gtk.ApplicationWindow):
                 widget.select_region(0, -1)
             elif key == Gdk.KEY_d:
                 self.dictate()
+            elif key == Gdk.KEY_b:
+                self.toggle_sidebar()
             elif key == Gdk.KEY_q:
                 self.close()
             elif Gdk.KEY_1 <= key <= Gdk.KEY_4:
@@ -193,19 +200,34 @@ class Dashboard(Gtk.ApplicationWindow):
             self.entry.set_text(text)
             self.entry.grab_focus()
 
+    def toggle_sidebar(self):
+        collapsed = not self.ws.prefs.get("sidebar_collapsed", False)
+        guarded(self, lambda: self.ws.prefer(sidebar_collapsed=collapsed))
+        self.navigation(self.ws.visible())
+
     def navigation(self, tasks):
+        collapsed = self.ws.prefs.get("sidebar_collapsed", False)
+        self.side_panel.set_size_request(64 if collapsed else 222, -1)
+        self.mark(self.side_panel, "rail", collapsed)
+        self.brand.set_visible(not collapsed)
+        hint = "Open sidebar" if collapsed else "Close sidebar"
+        self.sidebar_toggle.set_tooltip_text(hint)
+        self.sidebar_toggle.get_accessible().set_name(hint)
         clear(self.side)
         clear(self.footer)
 
         def nav(parent, icon, name, action, active=False, count=None):
-            content = line(symbol(icon), small(name, "nav-text"), spacing=10)
-            if count is not None:
-                content.add(label(str(count), "side-count"))
+            content = symbol(icon)
+            if not collapsed:
+                content = line(content, small(name, "nav-text"), spacing=10)
+                if count is not None:
+                    content.add(label(str(count), "side-count"))
             item = button(content, name, action, "nav")
             self.mark(item, "selected", active)
             parent.add(item)
 
-        self.side.add(label("PLANNER", "eyebrow"))
+        if not collapsed:
+            self.side.add(label("PLANNER", "eyebrow"))
         for name, icon in zip(SCOPES, ICONS):
             count = sum(in_scope(t, name, self.ws.user, self.day.isoformat()) and
                         (name == "Completed" or not t.completed) for t in tasks)
@@ -214,21 +236,59 @@ class Dashboard(Gtk.ApplicationWindow):
 
         nav(self.side, "user-trash", "Trash", lambda: self.change_scope("Trash"),
             self.in_trash, len(self.ws.visible(trash=True)))
+        self.group_navigation(tasks, nav, collapsed)
+        if self.ws.prefs.get("prompt", True):
+            goal = self.ws.prefs.get("plans", {}).get(self.day.isoformat(), "")
+            nav(self.footer, "weather-clear", goal or "Set today’s priority", lambda: plan_day(self))
+        nav(self.footer, "find-location", self.checkin or self.network or "Check in", self.place_dialog)
+        nav(self.footer, "preferences-system-notifications", "Notifications", lambda: self.notification_settings())
+        nav(self.footer, "document-save", "Import & export", lambda: data_dialog(self))
+        if self.ws.admin:
+            nav(self.footer, "system-users", "Access & roles", lambda: accounts(self))
+        if self.ws.profiles:
+            nav(self.footer, "avatar-default", self.ws.user + " · Switch", self.switch)
+        self.side_panel.show_all()
+
+    def group_navigation(self, tasks, nav, collapsed):
         saved = self.ws.prefs.get("saved", {})
-        if saved:
-            self.side.add(label("SAVED VIEWS", "eyebrow"))
-        for name, values in saved.items():
-            row = line(spacing=0)
-            nav(row, "user-bookmarks", name, lambda v=values: self.restore_search(v))
-            row.add(button(symbol("window-close"), "Remove saved view",
-                           lambda n=name: self.remove_search(n)))
-            self.side.add(row)
         groups = set()
         for task in tasks:
             path = (task.folder, task.project, task.section)
             for depth in range(3):
                 if path[depth]:
                     groups.add(path[:depth + 1])
+        tags = sorted({s for task in tasks for s in task.tags})
+        if collapsed:
+            # One menu per section keeps the rail usable with many projects or tags.
+            if saved or groups or tags:
+                self.side.add(Gtk.Separator())
+            if saved:
+                self.side.add(dropdown(symbol("starred"), "Saved views", saved,
+                                       lambda name: self.restore_search(saved[name]), kind="nav"))
+            if groups:
+                def path_label(path):
+                    kind = ("Folder", "Project", "Section")[len(path) - 1]
+                    return " / ".join(filter(None, path)) + "  ·  " + kind
+
+                projects = dropdown(symbol("folder"), "Projects", sorted(groups),
+                                    lambda p: self.change_scope(p[-1], ["path", list(p)]),
+                                    kind="nav", display=path_label)
+                self.mark(projects, "selected", self.group and self.group[0] == "path")
+                self.side.add(projects)
+            if tags:
+                bookmarks = dropdown(symbol("user-bookmarks"), "Tags", tags,
+                                     lambda t: self.change_scope("#" + t, ["tag", t]), kind="nav")
+                self.mark(bookmarks, "selected", self.group and self.group[0] == "tag")
+                self.side.add(bookmarks)
+            return
+        if saved:
+            self.side.add(label("SAVED VIEWS", "eyebrow"))
+        for name, values in saved.items():
+            row = line(spacing=0)
+            nav(row, "starred", name, lambda v=values: self.restore_search(v))
+            row.add(button(symbol("window-close"), "Remove saved view",
+                           lambda n=name: self.remove_search(n)))
+            self.side.add(row)
         if groups:
             self.side.add(label("PROJECTS", "eyebrow"))
         for path in sorted(groups):
@@ -237,23 +297,12 @@ class Dashboard(Gtk.ApplicationWindow):
             nav(self.side, ["folder", "folder-open", "view-list"][len(path) - 1],
                 "   " * sum(bool(p) for p in path[:-1]) + name,
                 lambda n=name, k=key: self.change_scope(n, k), self.group == key)
-        tags = sorted({s for task in tasks for s in task.tags})
         if tags:
             self.side.add(label("TAGS", "eyebrow"))
         for tag in tags:
             group = ["tag", tag]
             nav(self.side, "user-bookmarks", "#" + tag, lambda n=tag, k=group: self.change_scope("#" + n, k),
                 self.group == group)
-        if self.ws.prefs.get("prompt", True):
-            goal = self.ws.prefs.get("plans", {}).get(self.day.isoformat(), "")
-            nav(self.footer, "weather-clear", goal or "Set today’s priority", lambda: plan_day(self))
-        nav(self.footer, "find-location", self.checkin or self.network or "Check in", self.place_dialog)
-        nav(self.footer, "document-save", "Import & export", lambda: data_dialog(self))
-        if self.ws.admin:
-            nav(self.footer, "system-users", "Access & roles", lambda: accounts(self))
-        if self.ws.profiles:
-            nav(self.footer, "avatar-default", self.ws.user + " · Switch", self.switch)
-        self.side_panel.show_all()
 
     @property
     def in_trash(self):
@@ -466,11 +515,13 @@ class Dashboard(Gtk.ApplicationWindow):
             self.ticks = 0
         window.destroy()
 
+    def notification_settings(self, parent=None):
+        NotificationDialog(self, parent).run()
+
     def notify(self, title, message):
         app = self.get_application()
         if app and app.get_dbus_connection():
             send_notification(app.get_dbus_connection(), title, message, wait=False)
-
 
     def scan(self):
         def finish(place):
@@ -522,7 +573,7 @@ class Dashboard(Gtk.ApplicationWindow):
                 and any(t.place and not t.completed for t in self.ws.visible())):
             self.scan()
         self.ticks += 1
-        if self.ticks % 10 != 1 or self.busy or not custom_alert_hours(clock):
+        if self.ticks % 10 != 1 or self.busy:
             return True
         if any(w.get_visible() and w.get_modal() for w in Gtk.Window.list_toplevels()):
             return True
@@ -535,18 +586,19 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def reminders(self):
         place = self.checkin or self.network
+        snooze = self.ws.personal_alerts.snooze
         for task in self.ws.alerts(datetime.now(), place):
-            if not custom_alert_hours(datetime.now()):
+            if not custom_alert_hours(datetime.now(), self.ws.schedule):
                 break
             self.notify("Chay Planner reminder", task.title)
             dialog = popup(self, "Task reminder", "Dismiss")
-            dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label("Snooze 10 min")
+            dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label(f"Snooze {snooze} min")
             dialog.get_content_area().add(box(small(task.title, "column-title"),
                                               small(task.reminder or task.place)))
             dialog.show_all()
             response = dialog.run()
             dialog.destroy()
-            self.ws.acknowledge(task, datetime.now(), place, 0 if response == Gtk.ResponseType.OK else 10)
+            self.ws.acknowledge(task, datetime.now(), place, 0 if response == Gtk.ResponseType.OK else snooze)
 
 
 def activate(app):

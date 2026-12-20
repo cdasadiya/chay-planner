@@ -1,29 +1,11 @@
 """Drive the actual GTK controls against a disposable JSON file."""
 import json
-import tempfile
-import unittest
-from pathlib import Path
 
-from chay_planner import Dashboard, GLib, Gtk, Store, Task
+from chay_planner import GLib, Gtk, Store, Task
+from gtk_case import DashboardCase
 
 
-@unittest.skipUnless(Gtk.init_check()[0], "A GTK display is required")
-class DashboardTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.app = Gtk.Application()
-        cls.app.register(None)
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / "tasks.json"
-        self.store = Store(self.path)
-        self.addCleanup(self.store.close)
-        self.ui = Dashboard(self.app, self.store)
-        self.addCleanup(self.ui.destroy)
-        self.ui.show_all()
-
+class DashboardTests(DashboardCase):
     def add(self, title):
         self.ui.entry.set_text(title)
         self.ui.entry.emit("activate")
