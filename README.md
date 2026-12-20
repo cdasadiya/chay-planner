@@ -42,7 +42,14 @@ If the JSON is unreadable due to invalid encoding, syntax or task records, the a
 
 To uninstall, run `sudo apt remove chay-planner`. Package removal and purging preserve personal files. To erase all task data yourself, close the app and delete the Chay Planner data directory and any earlier task files you no longer need. If you keep an earlier file and delete the current one, the next launch will import the earlier tasks again.
 
-## Build from a checkout
+## Build from source
+
+To get a copy of the repository, run
+
+```sh
+git clone https://github.com/cdasadiya/chay-planner.git
+cd chay-planner
+```
 
 From the repository root, run
 
