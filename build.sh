@@ -11,7 +11,8 @@ install -Dm644 package/DEBIAN/control "$stage/DEBIAN/control"
 cd package
 app=usr/share/chay-planner
 install -Dm755 "$app/chay_planner.py" "$stage/$app/chay_planner.py"
-for file in "$app/tasks.py" "$app/style.css" "$app/valley.svg" \
+for file in "$app/tasks.py" "$app/planner.py" "$app/editor.py" "$app/widgets.py" \
+            "$app/views.py" "$app/tools_ui.py" "$app/audio.py" "$app/transfer.py" "$app/style.css" "$app/valley.svg" \
             usr/share/applications/chay-planner.desktop \
             usr/share/icons/hicolor/scalable/apps/chay-planner.svg
 do

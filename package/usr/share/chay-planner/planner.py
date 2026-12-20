@@ -1,0 +1,246 @@
+"""Policy and task mutations shared by all GTK views."""
+import hashlib
+import hmac
+import json
+import os
+import re
+from dataclasses import replace
+from datetime import date, datetime, timedelta
+
+from tasks import atomic_write, encode, uid
+
+ROLES = ("Read", "Edit", "Admin")
+SCOPES = ("Today", "All tasks", "Upcoming", "Overdue", "Completed", "Habits", "Following")
+
+
+def credentials(password):
+    if len(password) < 6:
+        raise ValueError("Use at least six characters")
+    salt = os.urandom(16)
+    return salt.hex() + ":" + digest(password, salt)
+
+
+def digest(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000).hex()
+
+
+def mentioned(task, name):
+    return any(re.search(r"(?<!\w)@" + re.escape(name) + r"(?![\w.-])", text, re.I)
+               for text in task.comments)
+
+
+def in_scope(task, scope, user, today, group=None):
+    if group:
+        kind, value = group
+        if kind == "tag":
+            return value in task.tags
+        return (task.folder, task.project, task.section)[:len(value)] == tuple(value)
+    if scope == "Today":
+        return task.on_dashboard(today)
+    if scope in ("Upcoming", "Overdue"):
+        return bool(task.due and not task.completed and
+                    (task.due > today if scope == "Upcoming" else task.due < today))
+    if scope == "Completed":
+        return task.completed
+    if scope == "Habits":
+        return task.habit
+    if scope == "Following":
+        return user in (task.owner, *task.watchers) or mentioned(task, user)
+    return True
+
+
+def stats(tasks, today):
+    days = [date.fromisoformat(t.completed_at[:10]) for t in tasks if t.completed]
+    dates = set(days)
+    cursor = today if today in dates else today - timedelta(days=1)
+    streak = 0
+    while cursor in dates:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return len(days), days.count(today), sum(0 <= (today - d).days < 7 for d in days), streak
+
+
+class Workspace:
+    def __init__(self, store):
+        self.store = store
+        self.path = store.path.with_name("workspace.json")
+        self.config = {"profiles": {}, "preferences": {}}
+        if self.path.exists():
+            config = json.loads(self.path.read_text(encoding="utf-8"))
+            if (not isinstance(config, dict) or not isinstance(config.get("profiles"), dict)
+                    or not isinstance(config.get("preferences"), dict)):
+                raise ValueError("Invalid workspace settings")
+            for profile in config["profiles"].values():
+                if (not isinstance(profile, dict) or profile.get("role") not in ROLES
+                        or not isinstance(profile.get("overrides"), dict)
+                        or not re.fullmatch("[0-9a-f]{32}:[0-9a-f]{64}", profile.get("auth", ""))):
+                    raise ValueError("Invalid profile settings. Check workspace.json")
+            self.config = config
+        self.user = None if self.profiles else "Me"
+
+    @property
+    def profiles(self):
+        return self.config["profiles"]
+
+    @property
+    def prefs(self):
+        return self.config["preferences"].get(self.user, {})
+
+    @property
+    def admin(self):
+        return self.user is not None and (not self.profiles or self.profiles[self.user]["role"] == "Admin")
+
+    def configure(self, **changes):
+        updated = {**self.config, **changes}
+        atomic_write(self.path, json.dumps(updated, ensure_ascii=False, indent=2).encode())
+        self.config = updated
+
+    def prefer(self, **updates):
+        if not self.user:
+            raise PermissionError("Sign in first")
+        self.configure(preferences={**self.config["preferences"], self.user: {**self.prefs, **updates}})
+
+    def account(self, name, role, password="", overrides=None, remove=False):
+        if not self.admin:
+            raise PermissionError("Only administrators can manage profiles")
+        if not re.fullmatch(r"[\w.-]{1,40}", name) or role not in ROLES:
+            raise ValueError("Use a name with letters, digits, dots, dashes or underscores")
+        profiles = self.profiles.copy()
+        if not profiles and (role != "Admin" or remove):
+            raise ValueError("Create your administrator account first")
+        if name == self.user and (remove or role != "Admin"):
+            raise ValueError("Keep your own administrator account")
+        if remove:
+            profiles.pop(name, None)
+        else:
+            auth = profiles.get(name, {}).get("auth")
+            if password or not auth:
+                auth = credentials(password)
+            profiles[name] = dict(auth=auth, role=role, overrides=overrides or {})
+        preferences = self.config["preferences"].copy()
+        if remove:
+            preferences.pop(name, None)
+        if not self.profiles and name != self.user:
+            preferences[name] = preferences.pop(self.user, {})
+        self.configure(profiles=profiles, preferences=preferences)
+        if self.user not in profiles:
+            self.user = name
+
+    def login(self, name, password):
+        if name not in self.profiles:
+            return False
+        salt, expected = self.profiles[name]["auth"].split(":")
+        if not hmac.compare_digest(digest(password, bytes.fromhex(salt)), expected):
+            return False
+        self.user = name
+        return True
+
+    def role(self, project):
+        if self.admin:
+            return "Admin"
+        if not self.user:
+            return "Hidden"
+        profile = self.profiles[self.user]
+        return profile["overrides"].get(project, profile["role"])
+
+    def editable(self, task):
+        return self.role(task.project) in ("Admin", "Edit")
+
+    def visible(self):
+        return [t for t in self.store.tasks if self.role(t.project) != "Hidden"]
+
+    def find(self, key):
+        return next(t for t in self.visible() if t.id == key)
+
+    def apply(self, original, task):
+        """Edit, add or delete. Check both sides of project moves."""
+        for item in (original, task):
+            if item and not self.editable(item):
+                raise PermissionError("You need edit access to this project")
+        tasks = self.store.tasks.copy()
+        if original is None:
+            tasks.append(task.log(self.user, "Created"))
+            if task.completed and task.repeat != "Never":
+                tasks.append(task.following().log(self.user, "Next occurrence"))
+        else:
+            index = tasks.index(original)
+            if task is None:
+                tasks.pop(index)
+            else:
+                if task.id != original.id:
+                    raise ValueError("Task ID changed")
+                changes = []
+                if task.completed != original.completed:
+                    changes.append("Completed" if task.completed else "Reopened")
+                if (task.due, task.time) != (original.due, original.time):
+                    before = f"{original.due} {original.time}".strip() or "unscheduled"
+                    after = f"{task.due} {task.time}".strip() or "unscheduled"
+                    changes.append(f"Due {before} → {after}")
+                    if task.due != original.due:
+                        task = replace(task, anchor=0)
+                for key in ("owner", "priority", "project", "repeat"):
+                    if getattr(task, key) != getattr(original, key):
+                        changes.append(key.title() + " → " + (getattr(task, key) or "none"))
+                for key in ("steps", "notes", "comments", "watchers", "files", "tags", "title", "doing"):
+                    if getattr(task, key) != getattr(original, key):
+                        changes.append("Updated " + key)
+                tasks[index] = task.log(self.user, ", ".join(changes) or "Updated schedule")
+                if (task.completed and not original.completed and task.repeat != "Never"
+                        and not any(t.previous == task.id for t in tasks)):
+                    tasks.append(task.following().log(self.user, "Next occurrence"))
+        self.store.save(tasks)
+
+    def reorder(self, source, target, after):
+        if source == target:
+            return
+        if not all(self.editable(t) for t in (source, target)):
+            raise PermissionError("You need edit access to reorder these tasks")
+        tasks = self.store.tasks.copy()
+        tasks.remove(source)
+        tasks.insert(tasks.index(target) + int(after), source.log(self.user, "Reordered"))
+        self.store.save(tasks)
+
+    def import_tasks(self, received, restore=False):
+        if not self.admin:
+            raise PermissionError("Only administrators can import or restore")
+        existing = self.store.tasks
+        if existing:
+            backup = self.store.path.with_name("before-import-" + uid()[:12] + ".json")
+            atomic_write(backup, encode(existing))
+        if restore:
+            self.store.save(received)
+        else:
+            ids = {task.id: uid() for task in received}
+            self.store.save(existing + [replace(t, id=ids[t.id], previous=ids.get(t.previous, ""))
+                                        for t in received])
+
+    def alerts(self, clock, place=""):
+        """Collect pending alerts for the active profile. Persist snooze across restarts."""
+        alerts = self.prefs.get("alerts", {}).copy()
+        result = []
+        for task in self.visible():
+            if task.completed or not (task.reminder or task.place):
+                continue
+            rule = [task.reminder, task.place]
+            state = alerts.get(task.id, {})
+            if state.get("rule") != rule:
+                state = {"rule": rule}
+            at_place = bool(task.place and task.place.casefold() == place.casefold())
+            due = task.reminder and datetime.fromisoformat(task.reminder) <= clock
+            if state.get("snooze"):
+                if datetime.fromisoformat(state["snooze"]) <= clock:
+                    result.append(task)
+            elif (due and not state.get("time")) or (at_place and not state.get("place")):
+                result.append(task)
+            if not at_place and state.get("place"):
+                alerts[task.id] = {**state, "place": False}
+        if alerts != self.prefs.get("alerts", {}):
+            self.prefer(alerts=alerts)
+        return result
+
+    def acknowledge(self, task, clock, place, snooze=0):
+        state = dict(rule=[task.reminder, task.place],
+                     time=bool(task.reminder and datetime.fromisoformat(task.reminder) <= clock),
+                     place=bool(task.place and task.place.casefold() == place.casefold()),
+                     snooze=(clock + timedelta(minutes=snooze)).isoformat() if snooze else "")
+        self.prefer(alerts={**self.prefs.get("alerts", {}), task.id: state})

@@ -33,25 +33,25 @@ entry.search {
 entry.search image { color: #637973; margin-right: 6px; }
 entry.search placeholder, entry.new placeholder { color: #687b76; }
 entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2px rgba(31,158,131,0.10); }
-.body { margin: 24px 30px; }
+.body { margin: 20px 24px; }
 .banner {
   background-color: #e1f3ec;
   background-image: url("valley.svg");
   background-repeat: no-repeat;
   background-position: right center;
   background-size: 60% 100%;
-  padding: 24px 28px;
-  min-height: 116px;
+  padding: 18px 24px;
+  min-height: 100px;
   border-radius: 17px;
   color: #153e35;
 }
 .banner.wide { background-size: auto 100%; }
 .date { font-size: 9pt; font-weight: 700; letter-spacing: 1px; color: #32665a; }
-.heading { font-weight: 800; font-size: 27pt; letter-spacing: -1px; }
+.heading { font-weight: 800; font-size: 24pt; letter-spacing: -1px; }
 .counts { margin-top: 6px; font-size: 10.5pt; }
 .count { font-weight: 800; }
 .divider { background: #adcec3; min-width: 1px; margin: 3px 9px; }
-.composer { margin: 20px 0 18px; }
+.composer { margin: 16px 0 14px; }
 #chay-planner button.plain, #chay-planner button.primary, #chay-planner button.tab {
   background: transparent;
   box-shadow: none;
@@ -73,19 +73,19 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
   font-size: 10.5pt;
   border-radius: 10px;
   padding: 0 20px;
-  background: #087963;
+  background: ACCENT;
 }
 #chay-planner button.primary:hover { background: #056952; }
 #chay-planner button.primary:active { background: #044c40; }
 .filters { margin: 0 0 12px; font-size: 10pt; }
 #chay-planner button.tab { font-weight: 600; padding: 7px 15px; border-radius: 20px; }
-#chay-planner button.tab:checked { color: #066952; background: #d9f0e8; }
+#chay-planner button.tab.selected { color: #066952; background: #d9f0e8; }
 .rows {
   background-color: #fff;
   border: 1px solid #dee6e3;
   border-radius: 14px;
 }
-.task { padding: 13px 15px 13px 18px; border-bottom: 1px solid #e9eeec; }
+.task { padding: 10px 12px 10px 16px; border-bottom: 1px solid #e9eeec; }
 .task:last-child { border-bottom: 0; }
 .task:first-child { border-top-left-radius: 14px; border-top-right-radius: 14px; }
 .task:last-child { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
@@ -105,3 +105,77 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
 .check check:checked { background: #10846b; border-color: #10846b; color: white; }
 .empty { padding: 38px 0; color: #637772; font-size: 10pt; }
 .empty-title { color: #24433d; font-size: 13pt; font-weight: bold; }
+#chay-planner .sidebar { background: white; border-right: 1px solid #dfe8e4; padding: 0 10px 10px; }
+#chay-planner .eyebrow { font-size: 8pt; font-weight: 800; letter-spacing: 1.3px; color: #71857e; margin: 20px 0 6px 12px; }
+#chay-planner button.nav, #chay-planner button.mode, #chay-planner button.task-link,
+#chay-planner button.day-number, #chay-planner button.card, #chay-planner button.event {
+  background: transparent; color: inherit; border: 0; box-shadow: none; text-shadow: none;
+  min-height: 0; min-width: 0; padding: 0; border-radius: 8px;
+}
+#chay-planner button.nav { padding: 8px 10px; color: #415954; font-size: 10pt; }
+#chay-planner button.nav:hover, #chay-planner button.mode:hover { background: #f1f6f4; }
+#chay-planner button.nav.selected { background: #e2f3ed; font-weight: 700; color: ACCENT; }
+.side-count { font-size: 9pt; }
+#chay-planner .modes { padding: 3px; border-radius: 10px; background: #edf2f0; }
+#chay-planner button.mode { font-size: 9.5pt; padding: 6px 12px; color: #536861; }
+#chay-planner button.mode.selected { background: white; color: ACCENT; font-weight: 700; box-shadow: 0 1px 3px alpha(black,.1); }
+#chay-planner .subtle, .caption, .drop-hint { font-size: 9pt; color: #657b74; }
+#chay-planner .task-link .subtle { margin-left: 6px; }
+#chay-planner button.task-link { padding: 3px 0; }
+#chay-planner .badge { font-size: 8.5pt; padding: 3px 8px; font-weight: 600; border-radius: 6px; }
+.high { color: #ac3834; background: #ffe8e4; }
+.medium { color: #926010; background: #fff1d5; }
+.low { color: #2c609c; background: #e5f0ff; }
+.late { color: #be423a; font-size: 9.5pt; }
+.column-title { font-weight: bold; font-size: 11pt; }
+.timer { font-size: 26pt; font-weight: 700; }
+#chay-planner .lane, #chay-planner .cell { background: #e9efec; padding: 11px; border-radius: 12px; }
+#chay-planner button.card, #chay-planner button.event {
+  background: white; border-left: 3px solid ACCENT; padding: 12px 10px;
+}
+#chay-planner button.card:hover, #chay-planner button.event:hover { background: #f7faf9; }
+#chay-planner .cell { padding: 3px; border-radius: 6px; }
+#chay-planner .cell.current { background: #cbeadc; }
+#chay-planner button.day-number { padding: 3px; font-size: 9pt; }
+#chay-planner button.day-number:hover { background: ACCENT; color: white; }
+#chay-planner button.event { padding: 5px 2px; font-size: 8.5pt; border-radius: 4px; }
+#chay-planner button.event .title-text, #chay-planner button.event .finished { margin: 0; }
+.time-slot { font-size: 8pt; }
+#chay-planner .cell.outside { opacity: .65; }
+#chay-planner button.edge-Teal { border-color: #07836c; }
+#chay-planner button.edge-Rose { border-color: #c84167; }
+#chay-planner button.edge-Amber { border-color: #b86a12; }
+#chay-planner button.edge-Blue { border-color: #3676cd; }
+#chay-planner button.edge-Violet { border-color: #8562cc; }
+#chay-planner button.edge-Slate { border-color: #64748b; }
+#chay-planner.compact .task { padding: 3px 9px; }
+#chay-planner.compact .body { margin: 12px 18px; }
+#chay-planner.compact .banner, #chay-planner .banner.short { padding: 8px 20px; min-height: 75px; }
+#chay-planner.compact .heading, #chay-planner .banner.short .heading { font-size: 17pt; }
+#chay-planner.compact .counts { margin: 0; }
+#chay-planner.dark, #chay-planner.dark headerbar.bar, #chay-planner.dark .modes {
+ background: #172421; color: #e8f2ef; border-color: #384b45;
+}
+#chay-planner.dark .sidebar, #chay-planner.dark .rows, #chay-planner.dark entry,
+#chay-planner.dark button.card, #chay-planner.dark button.event {
+ background: #21332e; color: #e3f0eb;
+}
+#chay-planner.dark .sidebar, #chay-planner.dark .rows, #chay-planner.dark .task,
+#chay-planner.dark entry { border-color: #364c45; }
+#chay-planner.dark .task:hover, #chay-planner.dark .lane, #chay-planner.dark .cell,
+#chay-planner.dark button.nav:hover, #chay-planner.dark button.mode:hover { background: #2c423b; }
+#chay-planner.dark .subtle, #chay-planner.dark .timestamp, #chay-planner.dark .finished,
+#chay-planner.dark .eyebrow, #chay-planner.dark .caption, #chay-planner.dark entry placeholder,
+#chay-planner.dark .empty, #chay-planner.dark .empty-title, #chay-planner.dark .drop-hint {
+ color: #b2c9c0;
+}
+#chay-planner.dark button.nav, #chay-planner.dark button.plain, #chay-planner.dark button.tab,
+#chay-planner.dark button.mode, #chay-planner.dark button.titlebutton { color: #e6f3ee; }
+#chay-planner.dark button.selected, #chay-planner.dark .cell.current { background: ACCENT; color: white; }
+#chay-planner.dark .late { color: #ffa69e; }
+#chay-planner.dark .banner { background-color: #e1f3ec; }
+#chay-planner button:focus, #chay-planner checkbutton:focus {
+  outline-color: ACCENT; outline-offset: -2px; outline-style: solid; outline-width: 2px;
+}
+#chay-planner button:disabled { opacity: .48; }
+#chay-planner.dark button:focus { outline-color: #99e4d2; }
