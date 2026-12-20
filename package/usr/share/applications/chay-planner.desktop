@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Chay Planner
+GenericName=Task Manager
+Comment=Plan today and track your tasks
+Exec=chay-planner
+Icon=chay-planner
+Terminal=false
+Categories=Office;GTK;
+Keywords=todo;tasks;checklist;planner;
+StartupNotify=true
