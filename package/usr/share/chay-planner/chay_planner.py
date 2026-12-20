@@ -1,347 +1,490 @@
 #!/usr/bin/python3
-"""A small GTK dashboard for local tasks."""
+"""Chay Planner for GTK 3."""
+import subprocess
 import sys
+import threading
 from dataclasses import replace
-from datetime import date, datetime
-from functools import lru_cache
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import gi
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
+from widgets import (Gdk, GdkPixbuf, GLib, Gtk, HERE, ICON, alert, box, button, clear,
+                     confirm, dropdown, entry, glyph, guarded, label, line, popup, scroll,
+                     small, styled, symbol, title_from)
+from gi.repository import Gio
+from audio import record
+from editor import Editor
+from planner import SCOPES, Workspace, in_scope
+from tasks import ORDERS, Store, Task, now, quick_add, select
+from tools_ui import (ACCENTS, Focus, accounts, data_dialog, login, plan_day, preferences,
+                      save_search)
+from views import board, calendar_view, task_row
 
-from tasks import Store, Task, now, select
-
-HERE = Path(__file__).resolve().parent
-ICON = HERE.parent / "icons/hicolor/scalable/apps/chay-planner.svg"
 DATA = Path.home() / ".local/share/chay-planner/tasks.json"
 LEGACY_DATA = tuple(DATA.parents[1] / name / "tasks.json" for name in ("chay-to-do", "dayleaf"))
-GLYPHS = {
-    "down": "M6 9l6 6 6-6",
-    "plus": "M12 5v14M5 12h14",
-    "pending": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
-    "done": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
-    "edit": "M4 16L16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4",
-    "delete": "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
-    "sort": "M4 6h16M4 12h11M4 18h6",
-    "calendar": "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4",
-    "list": "M10 6h11M10 12h11M10 18h11M3 5l2 2 2-3M3 12h2M3 18h2",
-}
-
-
-def styled(widget, *classes):
-    for name in classes:
-        widget.get_style_context().add_class(name)
-    return widget
-
-
-@lru_cache(maxsize=32)
-def icon_pixbuf(name, size, color):
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
-        width="{size}" height="{size}"><path d="{GLYPHS[name]}" fill="none"
-        stroke="{color}" stroke-width="1.9" stroke-linecap="round"
-        stroke-linejoin="round"/></svg>"""
-    loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
-    loader.write(svg.encode())
-    loader.close()
-    return loader.get_pixbuf()
-
-
-def glyph(name, size=18, color="#617573"):
-    return Gtk.Image.new_from_pixbuf(icon_pixbuf(name, size, color))
-
-
-def title_from(entry):
-    return " ".join(entry.get_text().splitlines()).strip()
-
-
-def line(*widgets, spacing=8):
-    box = Gtk.Box(spacing=spacing)
-    for widget in widgets:
-        box.add(widget)
-    return box
-
-
-def label(text, *classes):
-    return styled(Gtk.Label(label=text, xalign=0), *classes)
-
-
-def button(content, hint, action, kind="plain"):
-    control = styled(Gtk.Button(), kind)
-    control.add(content)
-    control.set_tooltip_text(hint)
-    control.get_accessible().set_name(hint)
-    control.connect("clicked", lambda _: action())
-    return control
-
-
-def dropdown(content, hint, options, choose):
-    control = styled(Gtk.MenuButton(), "plain")
-    control.set_tooltip_text(hint)
-    control.get_accessible().set_name(hint)
-    control.add(content)
-    menu = Gtk.Menu()
-    for option in options:
-        item = Gtk.MenuItem(label=option)
-        item.connect("activate", lambda _, value=option: choose(value))
-        menu.append(item)
-    menu.show_all()
-    control.set_popup(menu)
-    return control
-
-
-def alert(parent, title, detail, level=Gtk.MessageType.ERROR):
-    dialog = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=level,
-                               buttons=Gtk.ButtonsType.OK, text=title)
-    dialog.format_secondary_text(detail)
-    dialog.run()
-    dialog.destroy()
+MODES = ("List", "Board", "Week", "Month")
+ICONS = ("x-office-calendar", "view-list", "go-next", "alarm", "object-select",
+         "media-playlist-repeat", "avatar-default")
 
 
 class Dashboard(Gtk.ApplicationWindow):
-    def __init__(self, app, store):
+    def __init__(self, app, store, workspace=None):
         super().__init__(application=app, title="Chay Planner")
         self.store = store
-        self.day = date.today()
+        self.ws = workspace or Workspace(store)
+        self.day = self.cursor = date.today()
         self.status = "All"
-        self.set_default_size(864, 664)
-        self.set_size_request(650, 490)
+        self.group = None
+        self.mode = "List"
+        self.network = self.checkin = ""
+        self.scanning = False
+        self.ticks = 0
+        self.busy = False
+        self.set_default_size(1110, 730)
+        self.set_size_request(840, 555)
         self.set_icon_from_file(str(ICON))
         self.set_name("chay-planner")
-        css = Gtk.CssProvider()
-        css.load_from_path(str(HERE / "style.css"))
+        self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(
-            self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            self.get_screen(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.apply_theme()
 
         header = styled(Gtk.HeaderBar(show_close_button=True, title="Chay Planner"), "bar")
-        logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
-            str(ICON), 30, 30, True))
+        logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ICON), 30, 30, True))
         header.pack_start(line(logo, label("Chay Planner", "brand"), spacing=10))
-        header.set_custom_title(Gtk.Box())
-        self.search = styled(Gtk.SearchEntry(placeholder_text="Search tasks", width_chars=21),
-                             "search")
-        self.search.set_tooltip_text("Search titles in this view (Ctrl+F)")
+        self.modes = {}
+        modes = styled(line(spacing=2), "modes")
+        for name in MODES:
+            tab = button(label(name), name, lambda n=name: self.set_mode(n), "mode")
+            self.modes[name] = tab
+            modes.add(tab)
+        header.set_custom_title(modes)
+        self.search = styled(Gtk.SearchEntry(placeholder_text="Search tasks", width_chars=18), "search")
+        self.search.set_tooltip_text('Ctrl+F · Try #work, priority:high or owner:Me')
         self.search.connect("changed", lambda _: self.refresh())
+        self.timer_text = label("Focus")
+        self.focus = Focus(self)
+        header.pack_end(button(symbol("preferences-system"), "Preferences", lambda: preferences(self)))
+        header.pack_end(button(line(symbol("alarm"), self.timer_text), "Focus & progress", self.focus.show))
+        header.pack_end(button(symbol("bookmark-new"), "Save current view", lambda: save_search(self)))
         header.pack_end(self.search)
         self.set_titlebar(header)
 
-        body = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "body")
-        self.add(body)
-        banner = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "banner")
-        banner.connect("size-allocate", self.size_banner)
+        self.side = styled(box(spacing=2), "navigation")
+        self.side_panel = styled(box(scroll(self.side), spacing=0), "sidebar")
+        self.side_panel.set_size_request(207, -1)
+        self.side_panel.set_hexpand(False)
+        self.footer = box(spacing=1)
+        self.side_panel.add(self.footer)
+        body = styled(box(spacing=0), "body")
+        body.set_hexpand(True)
+        self.add(line(self.side_panel, body, spacing=0))
+        banner = styled(box(spacing=4), "banner")
+        banner.connect("size-allocate", lambda w, rect: self.mark(w, "wide", rect.width > 865))
         self.today = label("", "date")
         banner.add(line(glyph("calendar", 16, "#336b60"), self.today))
-        self.scope = label("Today", "heading")
-        menu = dropdown(line(self.scope, glyph("down", 22, "#18463f")),
-                        "Choose which days to show", ("Today", "All dates"), self.change_scope)
-        menu.set_halign(Gtk.Align.START)
-        banner.add(menu)
+        self.scope = small("Today", "heading")
+        self.scope.set_size_request(235, -1)
+        self.scope.set_hexpand(False)
+        banner.add(self.scope)
         self.pending = label("", "count")
         self.done = label("", "count")
         banner.add(styled(line(glyph("pending", 18, "#af680f"), self.pending,
                                label("pending"), styled(Gtk.Separator(), "divider"),
                                glyph("done", 18, "#087660"), self.done, label("completed"),
                                spacing=6), "counts"))
+        self.banner = banner
         body.add(banner)
-
-        self.entry = styled(Gtk.Entry(placeholder_text="What needs doing today?", hexpand=True),
-                            "new")
+        self.entry = styled(entry("", "Add a task, e.g. Submit deck Friday 4pm #work"), "new")
         self.entry.connect("activate", self.add_task)
         self.entry.get_accessible().set_name("New task title")
-        add = button(line(glyph("plus", 19, "white"), label("Add task"), spacing=5),
-                     "Add task (Enter)", self.add_task, "primary")
-        body.add(styled(line(self.entry, add, spacing=12), "composer"))
-
-        filters = styled(Gtk.Box(spacing=4), "filters")
+        self.entry.set_tooltip_text("Enter to add · !high  +Project  @owner  #label · Ctrl+N")
+        self.composer = styled(line(self.entry,
+                                    button(symbol("audio-input-microphone"), "Dictate (Ctrl+D)", self.dictate),
+                                    button(symbol("document-edit"), "Detailed task (Ctrl+Shift+N)", self.create),
+                                    button(line(glyph("plus", 19, "white"), label("Add task"), spacing=5),
+                                           "Add task (Enter)", self.add_task, "primary"), spacing=8), "composer")
+        body.add(self.composer)
+        self.filters = styled(Gtk.Box(spacing=3), "filters")
         self.tabs = {}
-        self.changing = False
         for name in ("All", "Pending", "Completed"):
-            tab = styled(Gtk.ToggleButton(label=name, active=name == self.status), "tab")
-            tab.connect("clicked", self.change_status, name)
-            self.tabs[name] = tab
-            filters.add(tab)
-        self.order = label("Newest first")
+            self.tabs[name] = button(label(name), name, lambda n=name: self.change_status(n), "tab")
+            self.filters.add(self.tabs[name])
+        self.order = label(self.ws.prefs.get("order", "Newest first"))
         sort = dropdown(line(glyph("sort"), self.order, glyph("down", 16), spacing=6),
-                        "Sort tasks", ("Newest first", "Oldest first", "Title A–Z"),
-                        self.change_order)
-        filters.pack_end(sort, False, False, 0)
-        body.add(filters)
-        self.scroll = Gtk.ScrolledWindow(vexpand=True)
-        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.rows = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
-                                   valign=Gtk.Align.START), "rows")
-        self.scroll.add(self.rows)
+                        "Sort tasks", ORDERS, self.change_order)
+        self.filters.pack_end(sort, False, False, 0)
+        body.add(self.filters)
+        self.rows = box(spacing=0)
+        self.rows.set_valign(Gtk.Align.START)
+        self.scroll = scroll(self.rows)
         body.add(self.scroll)
         self.connect("key-press-event", self.shortcut)
-        self.refresh()
         self.tabs["All"].grab_focus()
-        timer = GLib.timeout_add_seconds(30, self.check_date)
-        self.connect("destroy", lambda *_: GLib.source_remove(timer))
+        self.alive = True
+        self.refresh()
+        self.timer = GLib.timeout_add_seconds(1, self.tick)
+        self.connect("destroy", self.shutdown)
+
+    def shutdown(self, *_):
+        self.alive = False
+        GLib.source_remove(self.timer)
+        Gtk.StyleContext.remove_provider_for_screen(self.get_screen(), self.css)
 
     @staticmethod
-    def size_banner(banner, rect):
-        style = banner.get_style_context()
-        if rect.width > 865:
-            style.add_class("wide")
-        else:
-            style.remove_class("wide")
+    def mark(widget, name, active):
+        style = widget.get_style_context()
+        (style.add_class if active else style.remove_class)(name)
+
+    def apply_theme(self):
+        prefs = self.ws.prefs
+        dark = prefs.get("theme") == "Dark"
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", dark)
+        self.mark(self, "compact", prefs.get("compact", False))
+        self.mark(self, "dark", dark)
+        accent = ACCENTS[prefs.get("accent", "Forest")]
+        sheet = (HERE / "style.css").read_text().replace("valley.svg", (HERE / "valley.svg").as_uri())
+        self.css.load_from_data(sheet.replace("ACCENT", accent).encode())
+
+    def reload_user(self):
+        self.focus = Focus(self)
+        self.network = self.checkin = ""
+        self.entry.set_text("")
+        self.apply_theme()
+        self.order.set_text(self.ws.prefs.get("order", "Newest first"))
+        self.change_scope("Today")
+
+    def switch(self):
+        if login(self, self.ws):
+            self.reload_user()
 
     def shortcut(self, _, event):
         if event.state & Gdk.ModifierType.CONTROL_MASK:
-            if event.keyval in (Gdk.KEY_f, Gdk.KEY_n):
-                field = self.search if event.keyval == Gdk.KEY_f else self.entry
-                field.grab_focus()
-                field.select_region(0, -1)
-                return True
-            if event.keyval == Gdk.KEY_q:
+            key = Gdk.keyval_to_lower(event.keyval)
+            if key == Gdk.KEY_n and event.state & Gdk.ModifierType.SHIFT_MASK:
+                self.create()
+            elif key in (Gdk.KEY_f, Gdk.KEY_n):
+                widget = self.search if key == Gdk.KEY_f else self.entry
+                widget.grab_focus()
+                widget.select_region(0, -1)
+            elif key == Gdk.KEY_d:
+                self.dictate()
+            elif key == Gdk.KEY_q:
                 self.close()
-                return True
+            elif Gdk.KEY_1 <= key <= Gdk.KEY_4:
+                self.set_mode(MODES[key - Gdk.KEY_1])
+            else:
+                return False
+            return True
         return False
 
-    def check_date(self):
-        if date.today() != self.day:
-            self.refresh()
-        return True
+    def dictate(self):
+        text = guarded(self, lambda: record(self, True))
+        if text:
+            self.entry.set_text(text)
+            self.entry.grab_focus()
 
-    def change_scope(self, name):
-        self.scope.set_text(name)
+    def navigation(self, tasks):
+        clear(self.side)
+        clear(self.footer)
+
+        def nav(parent, icon, name, action, active=False, count=None):
+            content = line(symbol(icon), small(name, "nav-text"), spacing=10)
+            if count is not None:
+                content.add(label(str(count), "side-count"))
+            item = button(content, name, action, "nav")
+            self.mark(item, "selected", active)
+            parent.add(item)
+
+        self.side.add(label("PLANNER", "eyebrow"))
+        for name, icon in zip(SCOPES, ICONS):
+            count = sum(in_scope(t, name, self.ws.user, self.day.isoformat()) and
+                        (name == "Completed" or not t.completed) for t in tasks)
+            nav(self.side, icon, name, lambda n=name: self.change_scope(n),
+                not self.group and self.scope.get_text() == name, count)
+
+        saved = self.ws.prefs.get("saved", {})
+        if saved:
+            self.side.add(label("SAVED VIEWS", "eyebrow"))
+        for name, values in saved.items():
+            row = line(spacing=0)
+            nav(row, "user-bookmarks", name, lambda v=values: self.restore_search(v))
+            row.add(button(symbol("window-close"), "Remove saved view",
+                           lambda n=name: self.remove_search(n)))
+            self.side.add(row)
+        groups = set()
+        for task in tasks:
+            path = (task.folder, task.project, task.section)
+            for depth in range(3):
+                if path[depth]:
+                    groups.add(path[:depth + 1])
+        if groups:
+            self.side.add(label("PROJECTS", "eyebrow"))
+        for path in sorted(groups):
+            key = ["path", list(path)]
+            name = path[-1]
+            nav(self.side, ["folder", "folder-open", "view-list"][len(path) - 1],
+                "   " * sum(bool(p) for p in path[:-1]) + name,
+                lambda n=name, k=key: self.change_scope(n, k), self.group == key)
+        tags = sorted({s for task in tasks for s in task.tags})
+        if tags:
+            self.side.add(label("TAGS", "eyebrow"))
+        for tag in tags:
+            group = ["tag", tag]
+            nav(self.side, "user-bookmarks", "#" + tag, lambda n=tag, k=group: self.change_scope("#" + n, k),
+                self.group == group)
+        if self.ws.prefs.get("prompt", True):
+            goal = self.ws.prefs.get("plans", {}).get(self.day.isoformat(), "")
+            nav(self.footer, "weather-clear", goal or "Set today’s priority", lambda: plan_day(self))
+        nav(self.footer, "find-location", self.checkin or self.network or "Check in", self.place_dialog)
+        nav(self.footer, "document-save", "Import & export", lambda: data_dialog(self))
+        if self.ws.admin:
+            nav(self.footer, "system-users", "Access & roles", lambda: accounts(self))
+        if self.ws.profiles:
+            nav(self.footer, "avatar-default", self.ws.user + " · Switch", self.switch)
+        self.side_panel.show_all()
+
+    def change_scope(self, name, group=None):
+        self.group = group
+        self.scope.set_text("All tasks" if name == "All dates" and not group else name)
+        self.scope.set_tooltip_text(name)
+        self.status = "All"
+        self.search.set_text("")
+        if not group and name in ("Today", "Upcoming", "Overdue", "Completed"):
+            self.mode = "List"
         self.refresh()
 
     def change_order(self, name):
+        guarded(self, lambda: self.ws.prefer(order=name))
         self.order.set_text(name)
         self.refresh()
 
-    def change_status(self, tab, name):
-        if self.changing:
-            return
-        self.changing = True
+    def change_status(self, name):
         self.status = name
-        for item in self.tabs.values():
-            item.set_active(item is tab)
-        self.changing = False
+        self.refresh()
+
+    def set_mode(self, mode):
+        self.mode = mode
+        if mode in ("Week", "Month") and not self.group and self.scope.get_text() == "Today":
+            self.scope.set_text("All tasks")
+            self.scope.set_tooltip_text("All tasks")
+        self.refresh()
+
+    def restore_search(self, values):
+        name, self.group, self.status, order, keyword = values
+        self.scope.set_text(name)
+        self.scope.set_tooltip_text(name)
+        self.order.set_text(order)
+        self.search.set_text(keyword)
+        self.mode = "List"
+        self.refresh()
+
+    def remove_search(self, name):
+        items = self.ws.prefs["saved"].copy()
+        items.pop(name)
+        guarded(self, lambda: self.ws.prefer(saved=items))
+        self.refresh()
+
+    def shift(self, delta):
+        if not delta:
+            self.cursor = date.today()
+        elif self.mode == "Week":
+            self.cursor += timedelta(days=delta * 7)
+        else:
+            y, m = divmod(self.cursor.year * 12 + self.cursor.month - 1 + delta, 12)
+            self.cursor = date(y, m + 1, 1)
         self.refresh()
 
     def refresh(self, reset=True):
         self.day = date.today()
         self.today.set_text(self.day.strftime("%A, %B %-d").upper())
-        day = self.day.isoformat() if self.scope.get_text() == "Today" else None
-        pending, done, visible = select(self.store.tasks, day, self.status,
-                                        self.search.get_text(), self.order.get_text())
+        tasks = self.ws.visible()
+        scope = self.scope.get_text()
+        self.navigation(tasks)
+        pending, done, visible = select(tasks, None, self.status, self.search.get_text(),
+                                        self.order.get_text(), lambda t: in_scope(
+                                            t, scope, self.ws.user, self.day.isoformat(), self.group))
         self.pending.set_text(str(pending))
         self.done.set_text(str(done))
-        for row in self.rows.get_children():
-            row.destroy()
-        for index, task in visible:
-            self.rows.add(self.task_row(index, task))
-        if not visible:
+        for name, tab in self.tabs.items():
+            self.mark(tab, "selected", name == self.status)
+            tab.set_sensitive(bool(self.group) or not (
+                (scope == "Completed" and name == "Pending") or
+                (scope in ("Overdue", "Upcoming") and name == "Completed")))
+        for mode, tab in self.modes.items():
+            self.mark(tab, "selected", mode == self.mode)
+        self.mark(self.rows, "rows", self.mode == "List")
+        self.mark(self.banner, "short", self.mode in ("Week", "Month"))
+        self.composer.set_sensitive(self.ws.admin or self.ws.role("") == "Edit" or
+                                    "Edit" in self.ws.profiles[self.ws.user]["overrides"].values())
+        clear(self.rows)
+        shown = [t for _, t in visible]
+        if self.mode == "Board":
+            self.rows.add(board(self, shown))
+        elif self.mode in ("Week", "Month"):
+            self.rows.add(calendar_view(self, shown, self.mode == "Month"))
+        elif shown:
+            for task in shown:
+                self.rows.add(task_row(self, task))
+        else:
             if self.search.get_text().strip():
-                title, text = "No matching tasks", "Try a different title or change the filters."
-            elif self.status == "Completed":
+                title, text = "No matching tasks", "Try a different keyword or change the filters."
+            elif self.status == "Completed" or scope == "Completed":
                 title, text = "No completed tasks yet", "Check off a task to see it here."
-            elif pending + done:
-                title, text = "All caught up", "You’ve finished every task in this view."
+            elif pending + done or scope in ("Overdue", "Upcoming"):
+                title, text = "All caught up", "There’s nothing else in this view."
             else:
                 title, text = "A fresh start", "Add your first task above to get started."
-            empty = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7,
-                                   halign=Gtk.Align.CENTER), "empty")
-            empty.add(glyph("list", 33, "#0b8169"))
-            empty.add(label(title, "empty-title"))
-            empty.add(label(text))
+            empty = styled(box(glyph("list", 33, "#0b8169"), label(title, "empty-title"),
+                               label(text), spacing=7), "empty")
+            empty.set_halign(Gtk.Align.CENTER)
             self.rows.add(empty)
         self.rows.show_all()
         if reset:
             self.scroll.get_vadjustment().set_value(0)
 
-    def task_row(self, index, task):
-        check = styled(Gtk.CheckButton(active=task.completed), "check")
-        hint = "Mark incomplete" if task.completed else "Mark complete"
-        check.set_tooltip_text(hint)
-        check.get_accessible().set_name(f"{hint} — {task.title}")
-        check.connect("clicked", lambda _: self.update_task(index, task.toggle()))
-        title = label(task.title, "finished" if task.completed else "title-text")
-        title.set_hexpand(True)
-        title.set_ellipsize(Pango.EllipsizeMode.END)
-        title.set_max_width_chars(1)
-        title.set_tooltip_text(task.title)
-        if task.completed:
-            title.set_markup("<s>" + GLib.markup_escape_text(task.title) + "</s>")
-        created = datetime.fromisoformat(task.created_at)
-        fmt = "%H:%M" if created.date() == self.day else "%b %-d"
-        if created.year != self.day.year:
-            fmt = "%b %-d, %Y"
-        timestamp = label(created.strftime(fmt), "timestamp")
-        timestamp.set_tooltip_text(created.strftime("Created %A, %B %-d, %Y at %H:%M"))
-        edit = button(glyph("edit"), "Edit task", lambda: self.dialog(index, task))
-        delete = button(glyph("delete"), "Delete task", lambda: self.dialog(index, task, True))
-        return styled(line(check, title, timestamp, edit, delete, spacing=6), "task")
+    def prepare(self, task):
+        if self.group:
+            kind, value = self.group
+            if kind == "tag":
+                task = replace(task, tags=list(dict.fromkeys([value, *task.tags])))
+            elif not task.project:
+                task = replace(task, **dict(zip(("folder", "project", "section"), value)))
+        elif self.scope.get_text() == "Habits":
+            task = replace(task, habit=True, repeat="Days" if task.repeat == "Never" else task.repeat,
+                           due=task.due or self.day.isoformat())
+        elif self.scope.get_text() == "Following" and not task.owner:
+            task = replace(task, owner=self.ws.user)
+        return task
 
-    def commit(self, tasks):
-        try:
-            self.store.save(tasks)
-            return True
-        except OSError as error:
-            alert(self, "Could not save your changes", str(error))
-            return False
-
-    def add_task(self, *_):
-        title = title_from(self.entry)
-        self.entry.grab_focus()
-        if not title or not self.commit(self.store.tasks + [Task(title, now())]):
-            return
+    def finish_add(self, task):
+        self.ws.apply(None, task)
         self.entry.set_text("")
         self.search.set_text("")
-        if self.status == "Completed":
-            self.tabs["All"].set_active(True)
+        self.status = "All"
+        if task.due:
+            self.cursor = date.fromisoformat(task.due)
+        if not in_scope(task, self.scope.get_text(), self.ws.user, self.day.isoformat(), self.group):
+            self.change_scope("All tasks")
         else:
             self.refresh()
-        if self.order.get_text() == "Oldest first":
-            def bottom():
-                adjustment = self.scroll.get_vadjustment()
-                adjustment.set_value(adjustment.get_upper())
-            GLib.idle_add(bottom)
 
-    def update_task(self, index, replacement):
-        tasks = self.store.tasks.copy()
-        if replacement is None:
-            del tasks[index]
-        else:
-            tasks[index] = replacement
-        self.commit(tasks)
-        self.refresh(reset=False)
+    def add_task(self, *_):
+        text = title_from(self.entry)
+        self.entry.grab_focus()
+        if text:
+            def save():
+                task = quick_add(text) if self.ws.prefs.get("parse", True) else Task(text, now())
+                self.finish_add(self.prepare(task))
+            guarded(self, save)
 
-    def dialog(self, index, task, deleting=False):
-        dialog = Gtk.Dialog(title="Delete task?" if deleting else "Edit task",
-                            transient_for=self, modal=True, destroy_with_parent=True)
-        dialog.set_default_size(430, -1)
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        confirm = dialog.add_button("Delete" if deleting else "Save", Gtk.ResponseType.OK)
-        styled(confirm, "destructive-action" if deleting else "suggested-action")
-        area = dialog.get_content_area()
-        area.set_border_width(20)
-        if deleting:
-            message = label(f"Delete “{task.title}”?")
-            message.set_max_width_chars(48)
-            message.set_line_wrap(True)
-            message.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            message.set_ellipsize(Pango.EllipsizeMode.END)
-            message.set_lines(6)
-            area.add(message)
-            dialog.set_default_response(Gtk.ResponseType.CANCEL)
-        else:
-            field = Gtk.Entry(text=task.title, activates_default=True)
-            field.connect("changed", lambda w: confirm.set_sensitive(bool(title_from(w))))
-            area.add(field)
-            dialog.set_default_response(Gtk.ResponseType.OK)
-            field.grab_focus()
-            field.select_region(0, -1)
-        dialog.show_all()
-        response = dialog.run()
-        if response == Gtk.ResponseType.OK:
-            task = None if deleting else replace(task, title=title_from(field))
-        dialog.destroy()
-        if response == Gtk.ResponseType.OK:
-            self.update_task(index, task)
+    def create(self, day="", start=""):
+        def open_editor():
+            text = title_from(self.entry)
+            task = self.prepare(Task(text or "New task", now(), due=day, time=start))
+            editor = Editor(self, task, creating=True)
+            editor.title.set_text(text)
+            editor.run(self.finish_add)
+        guarded(self, open_editor)
+
+    def edit(self, task):
+        Editor(self, task, self.ws.editable(task)).run(lambda new: self.ws.apply(task, new))
+        self.refresh(False)
+
+    def delete(self, task):
+        if confirm(self, "Delete task?", f"Delete “{task.title}” and its attachments?", "Delete"):
+            self.change(task, None)
+
+    def change(self, task, new):
+        guarded(self, lambda: self.ws.apply(task, new))
+        self.refresh(False)
+
+    def move_column(self, task, column):
+        moved = task.toggle() if task.completed != (column == "Done") else task
+        self.ws.apply(task, replace(moved, doing=column == "In progress"))
+
+    def reschedule(self, task, day):
+        reminder = task.reminder
+        if reminder and task.due:
+            offset = date.fromisoformat(day) - date.fromisoformat(task.due)
+            reminder = (datetime.fromisoformat(reminder) + offset).strftime("%Y-%m-%d %H:%M")
+        self.ws.apply(task, replace(task, due=day, reminder=reminder))
+
+    def place_dialog(self):
+        window = popup(self, "Check in", "Apply")
+        place = entry(self.checkin, "Place name, e.g. Studio")
+        window.get_content_area().add(box(label("Enter a saved place or clear it to check out."), place,
+                                          label("Detected Wi-Fi: " + (self.network or "none"), "caption")))
+        window.show_all()
+        if window.run() == Gtk.ResponseType.OK:
+            self.checkin = title_from(place)
+            self.refresh(False)
+            self.ticks = 0
+        window.destroy()
+
+    def notify(self, title, message):
+        app = self.get_application()
+        if app and app.get_dbus_connection():
+            # Use the installed desktop entry name on both GNOME and freedesktop desktops.
+            message = GLib.markup_escape_text(message)
+            params = GLib.Variant("(susssasa{sv}i)", ("Chay Planner", 0, "chay-planner",
+                title, message, [], {"desktop-entry": GLib.Variant("s", "chay-planner")}, 10000))
+            app.get_dbus_connection().call("org.freedesktop.Notifications",
+                "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                params, None, Gio.DBusCallFlags.NONE, 3000, None, None)
+
+    def scan(self):
+        def finish(place):
+            self.scanning = False
+            if self.alive and self.ws.prefs.get("wifi") and place != self.network:
+                self.network = place
+                self.refresh(False)
+                self.ticks = 0
+            return False
+
+        def detect():
+            try:
+                output = subprocess.check_output(
+                    ["nmcli", "-t", "-e", "no", "-f", "IN-USE,SSID", "device", "wifi", "list",
+                     "--rescan", "no"], text=True, timeout=4, stderr=subprocess.DEVNULL)
+                place = next((s[2:] for s in output.splitlines() if s.startswith("*:")), "")
+            except (OSError, UnicodeError, subprocess.SubprocessError):
+                place = ""
+            GLib.idle_add(finish, place)
+
+        self.scanning = True
+        threading.Thread(target=detect, daemon=True).start()
+
+    def tick(self):
+        self.focus.tick()
+        if self.day != date.today():
+            self.refresh()
+        if (self.ticks % 30 == 0 and self.ws.prefs.get("wifi") and not self.scanning
+                and any(t.place and not t.completed for t in self.ws.visible())):
+            self.scan()
+        self.ticks += 1
+        if self.ticks % 10 != 1 or self.busy:
+            return True
+        if any(w.get_visible() and w.get_modal() for w in Gtk.Window.list_toplevels()):
+            return True
+        self.busy = True
+        try:
+            guarded(self, self.reminders)
+        finally:
+            self.busy = False
+        return True
+
+    def reminders(self):
+        place = self.checkin or self.network
+        for task in self.ws.alerts(datetime.now(), place):
+            self.notify("Chay Planner reminder", task.title)
+            dialog = popup(self, "Task reminder", "Dismiss")
+            dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label("Snooze 10 min")
+            dialog.get_content_area().add(box(small(task.title, "column-title"),
+                                              small(task.reminder or task.place)))
+            dialog.show_all()
+            response = dialog.run()
+            dialog.destroy()
+            self.ws.acknowledge(task, datetime.now(), place, 0 if response == Gtk.ResponseType.OK else 10)
 
 
 def activate(app):
@@ -351,10 +494,14 @@ def activate(app):
         return
     try:
         store = Store(DATA, legacy_paths=LEGACY_DATA)
-    except OSError as error:
+        workspace = Workspace(store)
+    except (OSError, ValueError, TypeError, KeyError) as error:
         alert(None, "Could not open your tasks", str(error))
         return
-    window = Dashboard(app, store)
+    if not login(None, workspace):
+        store.close()
+        return
+    window = Dashboard(app, store, workspace)
     window.connect("destroy", lambda *_: store.close())
     window.show_all()
     if store.backup:

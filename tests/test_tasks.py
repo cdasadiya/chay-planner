@@ -53,6 +53,17 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(legacy.read_bytes(), b"{broken")
         self.assertEqual(json.loads(self.path.read_bytes()), [])
 
+    def test_before_upgrade_backup_and_stable_id(self):
+        self.path.parent.mkdir()
+        raw = json.dumps([dict(title="Old", created_at=now())]).encode()
+        self.path.write_bytes(raw)
+        store = self.open_store()
+        identifier = store.tasks[0].id
+        store.close()
+        self.assertEqual(next(self.path.parent.glob("before-upgrade-*.json")).read_bytes(), raw)
+        self.assertEqual(self.open_store().tasks[0].id, identifier)
+        self.assertEqual(len(list(self.path.parent.glob("before-upgrade-*.json"))), 1)
+
     def test_first_run_and_restart(self):
         store = self.open_store()
         self.assertEqual(json.loads(self.path.read_text()), [])
