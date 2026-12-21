@@ -1,0 +1,48 @@
+name: Ubuntu GNOME package
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaged planner and desktop
+        run: |
+          ./build.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./dist/*.deb gnome-shell gnome-session-bin xvfb xauth dbus-x11 desktop-file-utils
+          desktop-file-validate /usr/share/applications/chay-planner.desktop /etc/xdg/autostart/chay-planner-reminders.desktop
+      - name: Check installed application and GNOME notification service
+        env:
+          PYTHONPATH: /usr/share/chay-planner
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          set -eu
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          gnome-shell --version
+          xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- bash -eu <<'SESSION'
+          gnome-shell --x11 --replace &
+          shell_pid=$!
+          trap 'kill "$shell_pid" || true' EXIT
+          gdbus wait --session --timeout 60 org.freedesktop.Notifications
+          /usr/bin/python3 - <<'PY'
+          from maintenance import Gio, send_notification
+          bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+          result = bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+              "org.freedesktop.Notifications", "GetServerInformation", None, None,
+              Gio.DBusCallFlags.NONE, 5000, None).unpack()
+          print(result)
+          assert "gnome" in result[0].lower()
+          send_notification(bus, "Chay Planner", "Ubuntu desktop verification")
+          PY
+          chay-planner &
+          app_pid=$!
+          sleep 5
+          kill -0 "$shell_pid"
+          kill "$app_pid"
+          wait "$app_pid" || true
+          SESSION
+          xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
