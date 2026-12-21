@@ -46,7 +46,7 @@
 Close any running version. [Build the package](#build-and-test) or use a copy of the 2.5 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.5.3-1_all.deb
+sudo apt install ./chay-planner_2.5.4-1_all.deb
 chay-planner
 ```
 
@@ -223,9 +223,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.5.3-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.5.3-1_all.deb
-sudo apt install ./dist/chay-planner_2.5.3-1_all.deb
+dpkg-deb --info dist/chay-planner_2.5.4-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.5.4-1_all.deb
+sudo apt install ./dist/chay-planner_2.5.4-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
