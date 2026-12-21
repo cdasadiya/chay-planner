@@ -13,6 +13,12 @@ jobs:
           ./build.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ./dist/*.deb gnome-shell gjs xdotool gnome-session-bin xvfb xauth dbus-x11 desktop-file-utils
+          test -s /usr/share/pocketsphinx/model/en-us/en-us.lm.bin
+          ffmpeg -hide_banner -filters | grep ' asr '
+          ffmpeg -hide_banner -devices | grep pulse
+          sudo apt-get install -y --no-install-recommends espeak-ng
+          espeak-ng -v en-us -s 130 -w "$RUNNER_TEMP/voice.wav" "buy milk tomorrow"
+          PYTHONPATH=/usr/share/chay-planner /usr/bin/python3 -c 'import audio,sys; print(audio.recognize(sys.argv[1]))' "$RUNNER_TEMP/voice.wav"
           desktop-file-validate /usr/share/applications/chay-planner.desktop /etc/xdg/autostart/chay-planner-reminders.desktop
       - name: Check installed application and GNOME notification service
         env:
