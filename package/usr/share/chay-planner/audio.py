@@ -1,5 +1,5 @@
-"""Optional offline capture, speech recognition and playback via FFmpeg."""
-import re
+"""Capture and play audio with FFmpeg. Decode speech offline with PocketSphinx."""
+import json
 import shutil
 import subprocess
 import tempfile
@@ -17,24 +17,35 @@ def check_voice(model):
     if model is not None and not all((model / name).is_file() for name in
                                      ("en-us.lm.bin", "cmudict-en-us.dict", "en-us/mdef")):
         raise ValueError("English speech files are missing. Run sudo apt install --reinstall pocketsphinx-en-us")
+    if model is not None and not (shutil.which("pocketsphinx_continuous") or shutil.which("pocketsphinx")):
+        raise ValueError("Offline dictation needs PocketSphinx. Run sudo apt install pocketsphinx")
 
 
 def recognize(path, model=MODEL):
+    """Decode the recorder's mono 16 kHz WAV without requiring FFmpeg's asr filter."""
     check_voice(model)
-    filters = (f"apad=pad_dur=2,asr=hmm={model}/en-us:dict={model}/cmudict-en-us.dict:"
-               f"lm={model}/en-us.lm.bin,ametadata=mode=print:key=lavfi.asr.text:file=-")
+    legacy = shutil.which("pocketsphinx_continuous")
+    options = ["-hmm", str(model / "en-us"), "-dict", str(model / "cmudict-en-us.dict"),
+               "-lm", str(model / "en-us.lm.bin")]
+    if legacy:
+        command = [legacy, *options, "-infile", str(path), "-logfn", "/dev/null"]
+    else:
+        command = ["pocketsphinx", *options, "single", str(path)]
     try:
-        result = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(path),
-                                 "-af", filters, "-f", "null", "-"], timeout=60,
-                                capture_output=True, text=True)
+        result = subprocess.run(command, timeout=60, capture_output=True, text=True)
     except subprocess.TimeoutExpired as error:
         raise ValueError("Speech recognition timed out") from error
     if result.returncode:
-        raise ValueError(result.stderr[:350] or "FFmpeg needs PocketSphinx ASR support")
-    words = " ".join(re.findall(r"lavfi.asr.text=(.*)", result.stdout))
-    if not words.strip():
+        raise ValueError("Could not decode the recording. Check the microphone and English speech model.")
+    words = result.stdout.strip()
+    if not legacy and words:
+        try:
+            words = json.loads(words)["text"].strip()
+        except (ValueError, KeyError, AttributeError, TypeError) as error:
+            raise ValueError("Unexpected PocketSphinx response.") from error
+    if not words or words == "(null)":
         raise ValueError("No speech recognized. Check your microphone and try again.")
-    return words.strip().capitalize()
+    return " ".join(words.split()).capitalize()
 
 
 def record(parent, dictate=False):

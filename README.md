@@ -46,11 +46,11 @@
 Close any running version. [Build the package](#build-and-test) or use a copy of the 2.5 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.5.2-1_all.deb
+sudo apt install ./chay-planner_2.5.3-1_all.deb
 chay-planner
 ```
 
-You can also open **Chay Planner** from the applications menu. Run the application as your regular user. APT resolves Python 3.9+, tzdata, PyGObject, GTK 3.24, the SVG loader, FFmpeg and the US English PocketSphinx model from standard repositories. For an offline install, dependencies need to be installed, cached or available locally.
+You can also open **Chay Planner** from the applications menu. Run the application as your regular user. APT resolves Python 3.9+, tzdata, PyGObject, GTK 3.24, the SVG loader, FFmpeg, PocketSphinx and the US English PocketSphinx model from standard repositories. For an offline install, dependencies need to be installed, cached or available locally.
 
 The application runs locally using Python, GTK and plain JSON. It requires no online account, database or web service. Open it once after installation to initialize the workspace and start background reminders.
 
@@ -59,10 +59,10 @@ The application runs locally using Python, GTK and plain JSON. It requires no on
 | Feature | What it needs |
 | --- | --- |
 | Voice notes and WAV playback | FFmpeg with PulseAudio input, a microphone and audio output. PipeWire's PulseAudio compatibility layer also works. |
-| Offline English dictation | FFmpeg with its PocketSphinx ASR filter and the US English model files from `pocketsphinx-en-us`. Review recognized text before pressing Enter. |
+| Offline English dictation | Standalone PocketSphinx and the US English model files from `pocketsphinx-en-us`. Review recognized text before pressing Enter. |
 | Automatic place reminders | NetworkManager with `nmcli`. Enable Wi-Fi detection in Preferences. Manual check-in works without it. |
 
-To repair an older installation, run `sudo apt install ffmpeg pocketsphinx-en-us`. Check for the speech filter with `ffmpeg -hide_banner -filters | grep asr`. The recognizer uses `/usr/share/pocketsphinx/model/en-us`. Recording starts only when requested. Voice notes are limited to two minutes. Dictation audio is temporary.
+Upgrade Chay Planner to 2.5.3 or later first. To install the audio dependencies manually, run `sudo apt install ffmpeg pocketsphinx pocketsphinx-en-us`. FFmpeg records audio. PocketSphinx transcribes it without the optional FFmpeg `asr` filter. The recognizer uses `/usr/share/pocketsphinx/model/en-us`. Recording starts only when requested. Voice notes are limited to two minutes. Dictation audio is temporary.
 
 ## Sidebar
 
@@ -223,9 +223,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.5.2-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.5.2-1_all.deb
-sudo apt install ./dist/chay-planner_2.5.2-1_all.deb
+dpkg-deb --info dist/chay-planner_2.5.3-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.5.3-1_all.deb
+sudo apt install ./dist/chay-planner_2.5.3-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
