@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
 from widgets import GLib, Gtk, label, popup
@@ -37,15 +38,46 @@ def recognize(path, model=MODEL):
         raise ValueError("Speech recognition timed out") from error
     if result.returncode:
         raise ValueError("Could not decode the recording. Check the microphone and English speech model.")
-    words = result.stdout.strip()
-    if not legacy and words:
-        try:
-            words = json.loads(words)["text"].strip()
-        except (ValueError, KeyError, AttributeError, TypeError) as error:
-            raise ValueError("Unexpected PocketSphinx response.") from error
-    if not words or words == "(null)":
+    return transcript(result.stdout, legacy=bool(legacy))
+
+
+def transcript(output, *, legacy):
+    """Read plain legacy hypotheses or the top-level PocketSphinx 5 transcript."""
+    parts = []
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        text = line.strip()
+        if not legacy:
+            try:
+                item = json.loads(line)
+            except ValueError as error:
+                raise ValueError("PocketSphinx returned invalid JSON. Check the installed version.") from error
+            if not isinstance(item, dict) or not {"t", "text"}.intersection(item):
+                raise ValueError("Missing transcript in PocketSphinx output. Check the installed version.")
+            text = item.get("t", item.get("text"))
+            if text is None:
+                continue
+            if not isinstance(text, str):
+                raise ValueError("PocketSphinx returned a non-text transcript.")
+        if text.strip() not in ("", "(null)", "<sil>", "[SPEECH]"):
+            parts.append(text)
+    if not parts:
         raise ValueError("No speech recognized. Check your microphone and try again.")
-    return " ".join(words.split()).capitalize()
+    words = " ".join(" ".join(parts).split())
+    return words[0].upper() + words[1:]
+
+
+def check_recording(path):
+    # A decoder can invent words even on digital silence. Check the PCM samples.
+    try:
+        with wave.open(str(path), "rb") as recording:
+            while samples := recording.readframes(16000):
+                if samples.strip(b"\x00"):
+                    return
+    except (wave.Error, EOFError) as error:
+        raise ValueError("Incomplete recording. Allow the microphone to start and try again.") from error
+    raise ValueError("No speech recorded. Check the input device and microphone volume.")
 
 
 def record(parent, dictate=False):
@@ -81,7 +113,10 @@ def record(parent, dictate=False):
             return None
         if process.returncode or not path.exists():
             raise ValueError(errors.decode(errors="replace")[:300] or "Recording failed")
-        return recognize(path) if dictate else path.read_bytes()
+        if dictate:
+            check_recording(path)
+            return recognize(path, MODEL)
+        return path.read_bytes()
 
 
 def play(data):
