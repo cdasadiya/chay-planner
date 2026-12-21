@@ -1,5 +1,6 @@
 """Optional offline capture, speech recognition and playback via FFmpeg."""
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -7,9 +8,19 @@ from pathlib import Path
 from widgets import GLib, Gtk, label, popup
 
 
-def recognize(path, model=Path("/usr/share/pocketsphinx/model/en-us")):
-    if not (model / "en-us.lm.bin").is_file():
-        raise ValueError("Install pocketsphinx-en-us for offline English dictation.")
+MODEL = Path("/usr/share/pocketsphinx/model/en-us")
+
+
+def check_voice(model):
+    if not shutil.which("ffmpeg"):
+        raise ValueError("FFmpeg is missing. Run sudo apt install ffmpeg")
+    if model is not None and not all((model / name).is_file() for name in
+                                     ("en-us.lm.bin", "cmudict-en-us.dict", "en-us/mdef")):
+        raise ValueError("English speech files are missing. Run sudo apt install --reinstall pocketsphinx-en-us")
+
+
+def recognize(path, model=MODEL):
+    check_voice(model)
     filters = (f"apad=pad_dur=2,asr=hmm={model}/en-us:dict={model}/cmudict-en-us.dict:"
                f"lm={model}/en-us.lm.bin,ametadata=mode=print:key=lavfi.asr.text:file=-")
     try:
@@ -29,8 +40,7 @@ def recognize(path, model=Path("/usr/share/pocketsphinx/model/en-us")):
 def record(parent, dictate=False):
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "voice.wav"
-        if dictate and not Path("/usr/share/pocketsphinx/model/en-us/en-us.lm.bin").is_file():
-            raise ValueError("Install ffmpeg and pocketsphinx-en-us for offline English dictation.")
+        check_voice(MODEL if dictate else None)
         try:
             process = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-f", "pulse", "-i",
                                         "default", "-ac", "1", "-ar", "16000", "-t", "120",

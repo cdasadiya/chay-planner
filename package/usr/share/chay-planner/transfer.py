@@ -5,7 +5,12 @@ from dataclasses import replace
 import re
 from pathlib import Path
 
-from tasks import Task, atomic_write, decode, encode, now
+from tasks import COLORS, PRIORITIES, Task, atomic_write, decode, encode, now
+
+CSV_COLORS = {name.casefold(): name for name in COLORS}
+CSV_COLORS.update(red="Rose", pink="Rose", orange="Amber", yellow="Amber",
+                  green="Teal", purple="Violet")
+CSV_PRIORITIES = {name.casefold(): name for name in PRIORITIES}
 
 COLUMNS = ("title", "completed", "due", "deadline_time", "time", "minutes", "priority", "folder", "project",
            "section", "tags", "color", "owner", "notes", "created_at", "completed_at")
@@ -67,6 +72,13 @@ def read_tasks(path):
                 if fields["completed"]:
                     fields.setdefault("completed_at", now())
                     fields.setdefault("due", fields["completed_at"][:10])
+                for key, options in (("priority", CSV_PRIORITIES), ("color", CSV_COLORS)):
+                    value = fields.pop(key, "").strip()
+                    if value:
+                        if value.casefold() not in options:
+                            choices = ", ".join(dict.fromkeys(options.values()))
+                            raise ValueError(f"Unknown {key} {value!r}. Use {choices} or leave blank.")
+                        fields[key] = options[value.casefold()]
                 fields["minutes"] = int(fields.get("minutes", "30"))
                 fields["tags"] = split_list(fields.get("tags", ""))
                 tasks.append(Task(**fields))

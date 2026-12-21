@@ -105,3 +105,20 @@ class BatchTests(DashboardCase):
                 with patch.object(self.ui, "create") as editor:
                     manual.clicked()
                     self.assertIn(editor.call_args.args[0], control.get_tooltip_text())
+
+    def test_csv_palette_and_priority(self):
+        path = self.path.with_suffix(".csv")
+        colors = [" RED ", "pink", "Orange", "YELLOW", "Green", "Purple", "Blue", " "]
+        path.write_text("title,color,priority\n" + "".join(f"Task,{c}, high \n" for c in colors))
+        tasks = read_tasks(path)
+        self.assertEqual([t.color for t in tasks],
+                         ["Rose", "Rose", "Amber", "Amber", "Teal", "Violet", "Blue", "Teal"])
+        self.assertTrue(all(t.priority == "High" for t in tasks))
+
+    def test_invalid_choice_identifies_field_before_import(self):
+        path = self.path.with_suffix(".csv")
+        for field in ("color", "priority"):
+            path.write_text(f"title,{field}\nFirst,\nSecond,Unknown\n")
+            with self.assertRaisesRegex(ValueError, f"CSV line 3 .*Unknown {field} 'Unknown'"):
+                self.ui.ws.import_tasks(read_tasks(path))
+            self.assertFalse(self.store.tasks)
