@@ -1,9 +1,9 @@
 Package: chay-planner
-Version: 2.5.2-1
+Version: 2.5.3-1
 Architecture: all
 Maintainer: Chaitanya Dasadiya <7426056+cdasadiya@users.noreply.github.com>
 Homepage: https://github.com/cdasadiya/chay-planner
-Depends: python3 (>= 3.9), tzdata, python3-gi, gir1.2-gtk-3.0 (>= 3.24), librsvg2-common, ffmpeg, pocketsphinx-en-us
+Depends: python3 (>= 3.9), tzdata, python3-gi, gir1.2-gtk-3.0 (>= 3.24), librsvg2-common, ffmpeg, pocketsphinx, pocketsphinx-en-us
 Suggests: network-manager
 Conflicts: dayleaf, chay-to-do
 Replaces: dayleaf, chay-to-do
