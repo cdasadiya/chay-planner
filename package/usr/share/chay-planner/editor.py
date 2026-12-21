@@ -111,7 +111,9 @@ class Editor:
         content.set_border_width(14)
         if not always and not self.editable:
             content.set_sensitive(False)
-        self.pages.append_page(scroll(content, 420), Gtk.Label(label=name))
+        monitor = self.window.get_display().get_monitor_at_window(self.window.get_transient_for().get_window())
+        height = min(420, max(180, monitor.get_workarea().height - 255))
+        self.pages.append_page(scroll(content, height), Gtk.Label(label=name))
 
     def input(self, name, caption, hint=""):
         value = getattr(self.task, name)

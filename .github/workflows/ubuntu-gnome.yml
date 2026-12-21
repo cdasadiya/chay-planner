@@ -7,12 +7,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install packaged planner and desktop
         run: |
           ./build.sh
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ./dist/*.deb gnome-shell gnome-session-bin xvfb xauth dbus-x11 desktop-file-utils
+          sudo apt-get install -y --no-install-recommends ./dist/*.deb gnome-shell gjs xdotool gnome-session-bin xvfb xauth dbus-x11 desktop-file-utils
           desktop-file-validate /usr/share/applications/chay-planner.desktop /etc/xdg/autostart/chay-planner-reminders.desktop
       - name: Check installed application and GNOME notification service
         env:
@@ -27,7 +27,18 @@ jobs:
           gnome-shell --x11 --replace &
           shell_pid=$!
           trap 'kill "$shell_pid" || true' EXIT
-          gdbus wait --session --timeout 60 org.freedesktop.Notifications
+          gdbus wait --session --timeout 30 org.gnome.Shell
+          # A private session bus has no systemd user manager to activate the proxy.
+          unit=$(find /usr/lib/systemd/user -iname '*shell*notification*.service' -print -quit)
+          if [ -n "$unit" ]; then
+            cat "$unit"
+            read -ra proxy <<< "$(sed -n 's/^ExecStart=//p' "$unit")"
+            "${proxy[@]}" &
+          else
+            find /usr/share/gnome-shell -iname '*notification*'
+            gjs -m /usr/share/gnome-shell/org.gnome.Shell.Notifications &
+          fi
+          gdbus wait --session --timeout 30 org.freedesktop.Notifications
           /usr/bin/python3 - <<'PY'
           from maintenance import Gio, send_notification
           bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -40,7 +51,12 @@ jobs:
           PY
           chay-planner &
           app_pid=$!
-          sleep 5
+          window=$(timeout 20 xdotool search --sync --onlyvisible --pid "$app_pid" --name 'Chay Planner' | head -1)
+          test -n "$window"
+          xdotool windowsize "$window" 768 920
+          sleep 2
+          xdotool getwindowgeometry "$window"
+          xdotool getwindowgeometry --shell "$window" | grep -x WIDTH=768
           kill -0 "$shell_pid"
           kill "$app_pid"
           wait "$app_pid" || true

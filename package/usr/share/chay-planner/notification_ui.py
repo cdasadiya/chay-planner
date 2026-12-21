@@ -96,7 +96,7 @@ class NotificationDialog:
         pane = scroll(sections)
         pane.set_overlay_scrolling(False)
         monitor = ui.get_display().get_monitor_at_window(ui.get_window())
-        pane.set_max_content_height(max(200, monitor.get_workarea().height - 235))
+        pane.set_max_content_height(max(200, monitor.get_workarea().height - 270))
         pane.set_propagate_natural_height(True)
         area.add(pane)
         area.add(actions)

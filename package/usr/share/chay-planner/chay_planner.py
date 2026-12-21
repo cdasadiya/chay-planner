@@ -45,8 +45,10 @@ class Dashboard(Gtk.ApplicationWindow):
         self.scanning = False
         self.ticks = 0
         self.busy = False
-        self.set_default_size(1110, 730)
-        self.set_size_request(840, 555)
+        screen = self.get_display().get_primary_monitor() or self.get_display().get_monitor(0)
+        area = screen.get_workarea()
+        self.set_default_size(min(1110, area.width - 32), min(730, area.height - 88))
+        self.set_size_request(600, 480)
         self.set_icon_from_file(str(ICON))
         self.set_name("chay-planner")
         self.css = Gtk.CssProvider()
@@ -68,7 +70,7 @@ class Dashboard(Gtk.ApplicationWindow):
             tab = button(label(name), name, lambda n=name: self.set_mode(n), "mode")
             self.modes[name] = tab
             modes.add(tab)
-        header.set_custom_title(modes)
+        header.set_custom_title(Gtk.Box())
         self.search = styled(Gtk.SearchEntry(placeholder_text="Search tasks", width_chars=18), "search")
         self.search.set_tooltip_text('Ctrl+F · Try #work, priority:high or owner:Me')
         self.search.connect("changed", lambda _: self.refresh())
@@ -80,7 +82,6 @@ class Dashboard(Gtk.ApplicationWindow):
         self.unread = label("")
         header.pack_end(button(line(symbol("preferences-system-notifications"), self.unread, spacing=2),
                                "Notification centre", lambda: guarded(self, lambda: centre(self))))
-        header.pack_end(self.search)
         self.set_titlebar(header)
 
         self.side = styled(box(spacing=2), "navigation")
@@ -106,6 +107,10 @@ class Dashboard(Gtk.ApplicationWindow):
                                glyph("done", 18, "#087660"), self.done, label("completed"),
                                spacing=6), "counts"))
         self.banner = banner
+        self.search.set_hexpand(True)
+        toolbar = line(modes, self.search, spacing=12)
+        toolbar.set_margin_bottom(10)
+        body.add(toolbar)
         body.add(banner)
         self.entry = styled(entry("", "Add a task, e.g. Submit deck by Friday 4pm #work"), "new")
         self.entry.connect("activate", self.add_task)
@@ -148,6 +153,7 @@ class Dashboard(Gtk.ApplicationWindow):
         self.rows = box(spacing=0)
         self.rows.set_valign(Gtk.Align.START)
         self.scroll = scroll(self.rows)
+        self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         body.add(self.scroll)
         self.connect("key-press-event", self.shortcut)
         self.tabs["All"].grab_focus()
