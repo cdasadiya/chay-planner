@@ -180,8 +180,7 @@ def calendar_view(ui, tasks, month):
     for row, week in enumerate(weeks, start=1):
         for col, day in enumerate(week):
             key = day.isoformat()
-            plus = button(label(str(day.day)), "Schedule on " + key,
-                          lambda d=key: ui.create(d), "day-number")
+            plus = ui.task_menu(label(str(day.day)), "Add new task · " + key, "day-number", key)
             content = styled(box(plus, spacing=4), "cell")
             if day == date.today():
                 styled(content, "current")
@@ -192,8 +191,8 @@ def calendar_view(ui, tasks, month):
             for task in scheduled:
                 content.add(card(ui, task, True))
             if not month:
-                content.add(button(symbol("list-add"), "Add a time block",
-                                   lambda d=key: ui.create(d, "09:00")))
+                content.add(ui.task_menu(symbol("list-add"), "Add new task · " + key,
+                                         "plain", key, "09:00"))
             target = Gtk.EventBox()
             target.add(content)
             destination(target, ui, lambda src, after, d=key: ui.reschedule(src, d))

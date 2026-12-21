@@ -128,19 +128,60 @@ def preferences(ui):
     window.destroy()
 
 
+def save_template(ui, window):
+    path = choose_file(window, "Save task template", "task-template.csv")
+    if path:
+        if path.resolve().parent == ui.store.path.parent.resolve():
+            raise ValueError("Save the template outside the planner data directory.")
+        if path.suffix.lower() != ".csv":
+            raise ValueError("Use a .csv filename.")
+        atomic_write(path, (HERE / "task-template.csv").read_bytes())
+        alert(window, "Template saved", "Replace the two example rows with your tasks, then choose Import tasks.", Gtk.MessageType.INFO)
+
+
+def template_link(ui, window, popover=None):
+    link = Gtk.LinkButton.new_with_label((HERE / "task-template.csv").as_uri(),
+                                         "Download CSV template")
+    link.set_tooltip_text("Save a reusable task template")
+
+    def download(_):
+        if popover:
+            popover.popdown()
+        guarded(window, lambda: save_template(ui, window))
+        return True
+
+    link.connect("activate-link", download)
+    return link
+
+
+def import_tasks(ui, window, restore=False):
+    ws = ui.ws
+    if not ws.admin:
+        raise PermissionError("Only administrators can import tasks.")
+    path = choose_file(window, "Restore JSON backup" if restore else "Import tasks")
+    if not path:
+        return
+    if restore and path.suffix.lower() != ".json":
+        raise ValueError("Choose a .json backup")
+    tasks = read_tasks(path)
+    if not restore and not tasks:
+        raise ValueError("No tasks to import.")
+    action = "Restore" if restore else "Import"
+    message = (f"Replace your list with {len(tasks)} tasks?" if restore
+               else f"Add {len(tasks)} tasks to your existing list?")
+    preview = "\n".join("• " + task.title[:48] for task in tasks[:4])
+    if len(tasks) > 4:
+        preview += f"\n… and {len(tasks) - 4} more"
+    if confirm(window, action + " tasks", message + "\n" + preview, action):
+        ws.import_tasks(tasks, restore)
+        ui.change_scope("All tasks")
+        if window is not ui:
+            window.response(Gtk.ResponseType.CANCEL)
+
+
 def data_dialog(ui):
     window = popup(ui, "Import, export & backups", None, 500)
     ws = ui.ws
-
-    def template():
-        path = choose_file(window, "Save task template", "task-template.csv")
-        if path:
-            if path.resolve().parent == ui.store.path.parent.resolve():
-                raise ValueError("Save the template outside the planner data directory.")
-            if path.suffix.lower() != ".csv":
-                raise ValueError("Use a .csv filename.")
-            atomic_write(path, (HERE / "task-template.csv").read_bytes())
-            alert(window, "Template saved", "Replace the two example rows with your tasks, then choose Import tasks.", Gtk.MessageType.INFO)
 
     def export(ext):
         path = choose_file(window, "Export tasks", "chay-planner." + ext)
@@ -149,26 +190,6 @@ def data_dialog(ui):
                 raise ValueError("Choose a location outside Chay Planner’s data directory")
             export_tasks(path, ws.visible())
             alert(window, "Export complete", str(path), Gtk.MessageType.INFO)
-
-    def load(restore):
-        path = choose_file(window, "Restore JSON backup" if restore else "Import tasks")
-        if not path:
-            return
-        if restore and path.suffix.lower() != ".json":
-            raise ValueError("Choose a .json backup")
-        tasks = read_tasks(path)
-        if not restore and not tasks:
-            raise ValueError("No tasks to import.")
-        action = "Restore" if restore else "Import"
-        message = (f"Replace your list with {len(tasks)} tasks?" if restore
-                   else f"Add {len(tasks)} tasks to your existing list?")
-        preview = "\n".join("• " + task.title[:48] for task in tasks[:4])
-        if len(tasks) > 4:
-            preview += f"\n… and {len(tasks) - 4} more"
-        if confirm(window, action + " tasks", message + "\n" + preview, action):
-            ws.import_tasks(tasks, restore)
-            ui.change_scope("All tasks")
-            window.response(Gtk.ResponseType.CANCEL)
 
     def backup():
         path = ui.store.path.with_name("backup-" + time.strftime("%Y%m%d-%H%M%S") + ".json")
@@ -180,11 +201,10 @@ def data_dialog(ui):
     area = window.get_content_area()
     area.add(label("Batch import", "column-title"))
     area.add(label("Replace the example rows with one task per row. Only title is required.", "caption"))
-    download = button(label("Save CSV template"), "Save a reusable task template",
-                      lambda: guarded(window, template))
+    download = template_link(ui, window)
     if ws.admin:
         area.add(line(download, button(label("Import tasks…"), "Append tasks",
-                                       lambda: guarded(window, lambda: load(False)))))
+                                       lambda: guarded(window, lambda: import_tasks(ui, window)))))
         area.add(label("CSV, JSON or Markdown · Existing tasks are backed up before import.", "caption"))
     else:
         area.add(download)
@@ -199,7 +219,7 @@ def data_dialog(ui):
         area.add(label("Backups", "column-title"))
         area.add(line(button(label("Back up now"), "Local task backup", lambda: guarded(window, backup)),
                       button(label("Restore"), "Replace tasks from JSON",
-                             lambda: guarded(window, lambda: load(True)))))
+                             lambda: guarded(window, lambda: import_tasks(ui, window, True)))))
         area.add(label("Backups exclude profile passwords and preferences.", "caption"))
     run(window)
 
