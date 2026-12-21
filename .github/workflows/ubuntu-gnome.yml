@@ -1,0 +1,81 @@
+name: Ubuntu GNOME package
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install packaged planner and desktop
+        run: |
+          ./build.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ./dist/*.deb gnome-shell gjs xdotool gnome-session-bin xvfb xauth dbus-x11 desktop-file-utils
+          desktop-file-validate /usr/share/applications/chay-planner.desktop /etc/xdg/autostart/chay-planner-reminders.desktop
+      - name: Check installed application and GNOME notification service
+        env:
+          PYTHONPATH: /usr/share/chay-planner
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          set -eu
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          gnome-shell --version
+          xvfb-run -a -s '-screen 0 768x1024x24' dbus-run-session -- bash -eu <<'SESSION'
+          gnome-shell --x11 --replace &
+          shell_pid=$!
+          trap 'kill "$shell_pid" || true' EXIT
+          gdbus wait --session --timeout 30 org.gnome.Shell
+          # A private session bus has no systemd user manager to activate the proxy.
+          gjs -m /usr/share/gnome-shell/org.gnome.Shell.Notifications &
+          gdbus wait --session --timeout 30 org.freedesktop.Notifications
+          timeout 30 bash -c 'until gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.GetServerInformation 2>/dev/null; do sleep 1; done'
+          /usr/bin/python3 - <<'PY'
+          from maintenance import Gio, send_notification
+          bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+          result = bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+              "org.freedesktop.Notifications", "GetServerInformation", None, None,
+              Gio.DBusCallFlags.NONE, 5000, None).unpack()
+          print(result)
+          assert "gnome" in result[0].lower()
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from maintenance import Schedule
+          from tasks import Store, Task, now
+          with TemporaryDirectory() as folder:
+              path = Path(folder) / "tasks.json"
+              store = Store(path)
+              store.save([Task("Verify GNOME notification", now())])
+              store.close()
+              sent = []
+              def deliver(title, body):
+                  send_notification(bus, title, body)
+                  sent.append(title)
+              clock = datetime(2028, 2, 29, 4, 15, tzinfo=timezone.utc)
+              for _ in range(2):
+                  Schedule(path, deliver).check(clock)
+              assert len(sent) == 1, sent
+              print("GNOME acknowledged the daily digest once", sent)
+          PY
+          chay-planner &
+          app_pid=$!
+          window=$(timeout 20 xdotool search --sync --onlyvisible --pid "$app_pid" --name 'Chay Planner' | head -1)
+          test -n "$window"
+          sleep 1
+          xdotool getwindowgeometry "$window"
+          width=$(xdotool getwindowgeometry --shell "$window" | sed -n "s/^WIDTH=//p")
+          test "$width" -le 768
+          xdotool windowsize "$window" 768 920
+          sleep 2
+          xdotool getwindowgeometry "$window"
+          xdotool getwindowgeometry --shell "$window" | grep -x WIDTH=768
+          kill -0 "$shell_pid"
+          kill "$app_pid"
+          wait "$app_pid" || true
+          SESSION
+          xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v

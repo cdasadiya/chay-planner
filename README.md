@@ -12,7 +12,7 @@
   <a href="#build-and-test">Build and test</a>
 </p>
 
-![Today in Chay Planner with pending and completed counts, time blocks and deadlines](docs/dashboard.png)
+![Today in Chay Planner with pending and completed counts, time blocks and deadlines](docs/screenshots/dashboard.png)
 
 ## Features
 
@@ -27,22 +27,30 @@
 | **Personalization** | Choose a light or dark theme, accent color and compact rows. Use keyboard shortcuts or optional offline dictation. |
 | **Data** | Recover tasks from Trash, make backups and move tasks between JSON, CSV and Markdown. |
 
-**New in 2.4** · Choose **Add new task → Add manually** for the editor, or **Import tasks from template** to open the file picker directly. Press Enter in the quick-add field to save a typed task immediately.
+**2.5.1 · Small screens** · The dashboard opens within the monitor work area. Search and view selectors share a row above the daily counts. Use **Ctrl+B** for a wider task list. [See the 768×1024 portrait layout](docs/screenshots/portrait.png).
+
+**New in 2.5** · Recover multiple tasks together, set a retention period and review deadline summaries in the notification centre. See [architecture, deployment and rollback](docs/ARCHITECTURE.md) before upgrading.
+
+| Create a task | Edit details | Review reminders |
+| --- | --- | --- |
+| ![Create](docs/screenshots/create.png) | ![Details](docs/screenshots/details.png) | ![Centre](docs/screenshots/centre.png) |
+
+**In 2.4** · Choose **Add new task → Add manually** for the editor, or **Import tasks from template** to open the file picker directly. Press Enter in the quick-add field to save a typed task immediately.
 
 **Batch import** · [Download the CSV task template](task-template.csv) or save it offline from **Import & export**.
 
-**New in 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
+**In 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
 
 ## Install or upgrade
 
-Close any running version. [Build the package](#build-and-test) or use a copy of the 2.4 Debian package. From the directory containing the file, run
+Close any running version. [Build the package](#build-and-test) or use a copy of the 2.5 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.4.0-1_all.deb
+sudo apt install ./chay-planner_2.5.1-1_all.deb
 chay-planner
 ```
 
-You can also open **Chay Planner** from the applications menu. Run the application as your regular user. APT resolves Python 3.8+, PyGObject, GTK 3.24 and the SVG loader from standard repositories. For an offline install, dependencies need to be installed, cached or available locally.
+You can also open **Chay Planner** from the applications menu. Run the application as your regular user. APT resolves Python 3.9+, tzdata, PyGObject, GTK 3.24 and the SVG loader from standard repositories. For an offline install, dependencies need to be installed, cached or available locally.
 
 The application runs locally using Python, GTK and plain JSON. It requires no online account, database or web service. Open it once after installation to initialize the workspace and start background reminders.
 
@@ -62,7 +70,7 @@ Click the **sidebar icon** next to Chay Planner or press **Ctrl+B** to switch be
 
 Hover over an icon for its name. In the collapsed sidebar, use the star, folder and bookmark menus to open saved views, projects and tags. Each menu appears when it has entries. The bell opens **Notifications** in either layout.
 
-![Collapsed sidebar showing icon navigation alongside the full task list](docs/sidebar.png)
+![Collapsed sidebar showing icon navigation alongside the full task list](docs/screenshots/sidebar.png)
 
 ## Plan a day
 
@@ -76,7 +84,7 @@ Every new task defaults to **today at 23:59** local time. In **Schedule**, choos
 | `Call tomorrow by 09:15` | Deadline tomorrow at 09:15 |
 | `Review notes Friday 4pm` | Time block starting Friday at 16:00, due by the end of Friday |
 
-![Schedule tab showing a 10 AM time block and a 2 PM deadline](docs/schedule.png)
+![Schedule tab with deadline and reminder controls](docs/screenshots/deadline.png)
 
 Use the pencil beside the new task field for a detailed task. Click an existing title or pencil to edit. The checkbox completes or reopens a task. The trash button asks for confirmation.
 
@@ -90,11 +98,11 @@ Use the pencil beside the new task field for a detailed task. Click an existing 
 
 Open the **Notifications** bell in the sidebar or choose **Preferences → Notifications**. Changes take effect when you click **Save**. The background helper checks for updates every 15 seconds, so you can leave it running.
 
-![Notification settings for weekday summaries every two hours with a final alert at 20:45](docs/notifications.png)
+![Daily digest, channels and shared notification settings](docs/screenshots/settings.png)
 
 | Setting | How it works |
 | --- | --- |
-| **Allow notifications** | Mute or enable all Chay Planner alerts. Timers, progress tracking and monthly Trash cleanup continue while muted. |
+| **Allow notifications** | Mute or enable all Chay Planner alerts. Timers, progress tracking and daily Trash cleanup continue while muted. |
 | **Pending task summaries** | Turn background summaries on or off independently of individual reminders. |
 | **Start, End and days** | Select one or more weekdays and a same-day range in local 24-hour time. This range also applies to individual time and place reminders. |
 | **Summary frequency** | Choose every 1–12 hours or **At end only**. The preview lists exact delivery times. The final summary always falls at the end time, even if the last interval is shorter. |
@@ -105,11 +113,11 @@ Use **Send test** to check desktop delivery immediately. **Restore defaults** re
 
 ### Default schedule
 
-By default, pending summaries run daily at these local times.
+New installations use **09:45 Asia/Kolkata** on each enabled day. Set a personal time and IANA timezone in **Daily digest**. Choose Desktop, Notification centre or both. Select deadline groups or include high priority across groups. Deadlines follow the computer’s local clock. Mute individual tasks under **Schedule**.
 
-| Morning | Afternoon | Evening |
-| --- | --- | --- |
-| 07:00 · 10:00 | 13:00 · 16:00 | 19:00 · **22:00 final** |
+Open **Notification centre** to filter unread summaries, mark one or all read, or open a listed task. The centre shows current accessible pending tasks from past summaries. The local file `inbox.json` keeps the most recent 500 delivery records across profiles.
+
+Turning off **Daily digest** uses the shared frequency. An explicitly saved older schedule continues to apply by default. The standard shared slots are 07:00, 10:00, 13:00, 16:00, 19:00 and 22:00 local time.
 
 - A summary includes pending work across dates, the overdue count, tasks still due today and the earliest deadline. Completed tasks and Trash are excluded. An empty pending list stays silent.
 - Task titles stay out of the summary. With local profiles configured, a generic sign-in prompt replaces the counts and deadline.
@@ -122,14 +130,16 @@ Keep the window open or minimized for individual time and place reminders. Choos
 
 ## Trash and recovery
 
-![Trash showing the next cleanup date and per-task recovery controls](docs/trash.png)
+![Trash showing the next cleanup date and per-task recovery controls](docs/screenshots/trash.png)
 
 1. Select the bin beside a task and confirm **Move to Trash**. The task leaves active views, statistics, ordinary exports and reminders.
 2. Open **Trash** to search or filter deleted tasks. **Restore** returns a task with its status, deadline, checklist, files and history. Both actions require edit access to the project.
 3. Choose **Delete permanently** and confirm to remove a task immediately. Existing backups stay untouched.
 
 > [!IMPORTANT]
-> Trash clears on the **first day of each calendar month** at local midnight. A task deleted on January 31 can disappear on February 1. Both the confirmation and Trash show the next cleanup date. After sleep or logout, cleanup catches up on resume, login or launch. Tasks deleted in the new month are kept.
+> Each task expires **30 elapsed days after deletion** by default. An administrator can change **Trash → Retention** for future deletions. Startup and daily checks remove expired items. An offline computer catches up on the next run. Restore before expiry.
+
+Select rows for **Restore** or **Delete selected**. **Empty Trash** includes every editable deleted task, even those hidden by search. Permanent deletion requires confirmation. [Review the confirmation](docs/screenshots/delete.png) or [see the restore result](docs/screenshots/restored.png).
 
 ## Views and search
 
@@ -143,7 +153,7 @@ Search notes, titles, tags, comments, people and checklist text. Combine keyword
 | Board | Drag between To do, In progress and Done. Moving to Done completes the task. |
 | Week and Month | Navigate periods with the arrows. Click a date or the weekly plus button to choose manual entry or batch import. Manual entry uses the selected date. Imported rows use their own deadlines. Click a card to edit its start and duration. Drag a card to another date to move the block and its time reminder. Switching from Today opens the full calendar. |
 
-![Chay Planner board](docs/board.png)
+![Chay Planner board](docs/screenshots/board.png)
 
 ### Places and focus
 
@@ -166,7 +176,7 @@ These are application-level controls on one Linux account. Anyone with direct ac
 
 Use the settings button for light or dark mode, accent color, compact rows, parsing, planning prompts and Wi-Fi detection.
 
-![Compact view with dark mode and blue accent](docs/compact.png)
+![Compact view with dark mode and blue accent](docs/screenshots/compact.png)
 
 | Keys | Action |
 | --- | --- |
@@ -191,7 +201,7 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 The data directory is `~/.local/share/chay-planner/`. The app reads `tasks.json` on startup, creates an empty list when needed, and saves changes atomically. `workspace.json` holds the shared schedule, sidebar and reminder preferences, salted password hashes, saved searches, plans and alert state. Close the app before manually editing or restoring either file.
 
-On upgrade, Chay Planner saves the original task file as `before-upgrade-*.json` before adding missing IDs, deadlines or Trash fields. Pending tasks without dates default to today. Completed tasks without dates use their completion date. Existing dates and IDs are preserved. If the current list is missing, the app checks `~/.local/share/chay-to-do/tasks.json` followed by `~/.local/share/dayleaf/tasks.json`. It leaves those originals untouched. An existing empty list takes precedence.
+On upgrade, Chay Planner saves the original task file as `before-upgrade-*.json` before adding missing IDs, deadlines or Trash fields. Undated legacy pending tasks display **Set deadline**. Assign a date to include them in deadline summaries. Completed tasks without dates use their completion date. Existing dates and IDs are preserved. If the current list is missing, the app checks `~/.local/share/chay-to-do/tasks.json` followed by `~/.local/share/dayleaf/tasks.json`. It leaves those originals untouched. An existing empty list takes precedence.
 
 If task data is malformed, the app preserves the original bytes in `tasks.corrupt-*.json` and starts an empty list. A failed backup leaves the original file untouched.
 
@@ -211,9 +221,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.4.0-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.4.0-1_all.deb
-sudo apt install ./dist/chay-planner_2.4.0-1_all.deb
+dpkg-deb --info dist/chay-planner_2.5.1-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.5.1-1_all.deb
+sudo apt install ./dist/chay-planner_2.5.1-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
@@ -224,6 +234,16 @@ Run the automated suite from the repository root in a graphical session. GTK tes
 PYTHONPATH=package/usr/share/chay-planner /usr/bin/python3 -B -m unittest discover -s tests -v
 desktop-file-validate package/usr/share/applications/chay-planner.desktop
 desktop-file-validate package/etc/xdg/autostart/chay-planner-reminders.desktop
+```
+
+The [Ubuntu GNOME workflow](.github/workflows/ubuntu-gnome.yml) installs the Debian package on Ubuntu 24.04, starts GNOME Shell on a virtual X11 display, checks scheduled delivery through the GNOME notification service and resizes the running app. It then runs the GTK regression suite in a separate virtual display. These checks do not cover Wayland, physical displays or lock-screen policy.
+
+To exercise short and portrait displays locally with the optional `xvfb` and `xauth` packages, run the following from the repository root.
+
+```bash
+export PYTHONPATH="$PWD/package/usr/share/chay-planner"
+xvfb-run -a -s '-screen 0 800x600x24' /usr/bin/python3 -m unittest discover -s tests -v
+xvfb-run -a -s '-screen 0 768x1024x24' /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
 The validator is part of `desktop-file-utils`. Tests use disposable task files. The [scheduler tests](tests/test_maintenance.py) simulate each minute of a day, delivery failures, restarts, quiet hours, leap days, missed months and the year boundary. No system clock changes are needed.
@@ -245,6 +265,7 @@ package/
         ├── icons/hicolor/scalable/apps/chay-planner.svg
         └── chay-planner/
             ├── chay_planner.py            Dashboard and application lifecycle
+            ├── inbox.py                   Profile delivery history and filtering
             ├── maintenance.py             Scheduled notifications and cleanup
             ├── notifications.py           Delivery schedule and personal alerts
             ├── notification_ui.py         Notification settings and preview
@@ -266,7 +287,7 @@ package/
 
 - [ ] Add and edit a task, toggle completion, search and filter. Restart and verify the status, due time and notes.
 - [ ] Cancel a deletion, then move a task to Trash. Restore it and check its attachments. Trash it again and confirm permanent deletion.
-- [ ] Verify the cleanup date and test monthly expiry with disposable records dated in the previous and current months.
+- [ ] Test retention just before and at 30 elapsed days using disposable tasks.
 - [ ] Toggle the sidebar with its icon and Ctrl+B. Try the collapsed group menus. Restart and verify the layout for each profile.
 - [ ] Use Send test, change days and hours and verify the preview. Check Cancel, Save and Restore defaults. Try muted task and timer alerts.
 - [ ] Allow desktop banners, leave a pending task and close the window. Check the next scheduled summary and the final alert. Complete all tasks and verify silence.

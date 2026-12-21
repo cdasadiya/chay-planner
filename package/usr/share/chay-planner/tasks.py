@@ -3,6 +3,7 @@ import base64
 import calendar
 import fcntl
 import json
+import logging
 import os
 import re
 import shlex
@@ -52,6 +53,10 @@ class Task:
     due: str = field(default_factory=today_iso)
     deadline_time: str = ""
     deleted_at: str = ""
+    muted: bool = False
+    undated: bool = False
+    deleted_by: str = ""
+    retention_days: int = 30
     time: str = ""
     minutes: int = 30
     priority: str = "Medium"
@@ -93,12 +98,14 @@ class Task:
         datetime.fromisoformat(self.created_at)
         if self.completed:
             datetime.fromisoformat(self.completed_at)
-        if not self.due or date.fromisoformat(self.due).isoformat() != self.due:
+        if (not self.due and not self.undated) or (self.due and date.fromisoformat(self.due).isoformat() != self.due):
             raise ValueError("A deadline date is required. Use YYYY-MM-DD.")
         if self.deadline_time:
             if not re.fullmatch(r"[0-9]{2}:[0-9]{2}", self.deadline_time):
                 raise ValueError("Use HH:MM for the deadline time")
             datetime.strptime(self.deadline_time, "%H:%M")
+        if not 1 <= self.retention_days <= 3650:
+            raise ValueError("Invalid retention")
         if self.deleted_at:
             stamp = datetime.fromisoformat(self.deleted_at)
             if stamp.date().isoformat() != self.deleted_at[:10]:
@@ -132,12 +139,19 @@ class Task:
                 raise ValueError("Invalid filename")
             base64.b64decode(item[1], validate=True)
 
-    def expired(self, day):
-        # Compare local calendar months, including when several months were missed.
-        return bool(self.deleted_at and self.deleted_at[:7] < day.isoformat()[:7])
+    def expiry(self):
+        stamp = datetime.fromisoformat(self.deleted_at)
+        return datetime.fromtimestamp(stamp.timestamp() + 86400 * self.retention_days).astimezone()
+
+    def expired(self, clock):
+        if not self.deleted_at:
+            return False
+        if not isinstance(clock, datetime):
+            clock = datetime.combine(clock, datetime.min.time())
+        return self.expiry().timestamp() <= clock.timestamp()
 
     def overdue(self, clock):
-        if self.completed or self.deleted_at:
+        if self.completed or self.deleted_at or self.undated:
             return False
         end = datetime.fromisoformat(self.due + "T" + (self.deadline_time or "23:59"))
         return clock.replace(second=0, microsecond=0, tzinfo=None) > end
@@ -151,7 +165,7 @@ class Task:
             return False
         if self.completed:
             return self.completed_at[:10] == today or self.due == today
-        return self.due <= today
+        return self.undated or self.due <= today
 
     def log(self, actor, message):
         return replace(self, history=self.history + [f"{now()[:16].replace('T', ' ')}  ·  {actor}  ·  {message}"])
@@ -268,7 +282,7 @@ def select(tasks, day=None, status="All", query="", order="Newest first", includ
     elif order == "Priority":
         rows.sort(key=lambda row: PRIORITIES.index(row[1].priority))
     elif order == "Due date":
-        rows.sort(key=lambda row: (row[1].due, row[1].deadline_time or "23:59", row[1].time))
+        rows.sort(key=lambda row: (row[1].undated, row[1].due, row[1].deadline_time or "23:59", row[1].time))
     return pending, done, rows
 
 
@@ -296,11 +310,11 @@ def parse_items(items):
     for item in items:
         if not isinstance(item, dict):
             raise ValueError("Expected a task object")
-        if item.get("due") in (None, ""):
+        if item.get("due") in (None, "") and not item.get("undated"):
             # Before 2.1 tasks could be unscheduled. Do not backdate pending work.
             completed = item.get("completed_at")
-            default = completed[:10] if isinstance(completed, str) else today_iso()
-            item = dict(item, due=default)
+            default = completed[:10] if isinstance(completed, str) else ""
+            item = dict(item, due=default, undated=not bool(completed))
         tasks.append(Task(**item))
     if len({t.id for t in tasks}) != len(tasks):
         raise ValueError("Duplicate task IDs")
@@ -325,7 +339,7 @@ class Store:
             except BlockingIOError as error:
                 raise OSError("Chay Planner is already open in another session.") from error
             self._load(legacy_paths)
-            self.purge_expired(date.today())
+            self.purge_expired(datetime.now().astimezone())
         except BaseException:
             self.close()
             raise
@@ -363,7 +377,7 @@ class Store:
         else:
             if source != self.path:
                 self.save(self.tasks)
-            elif any("id" not in item or "deleted_at" not in item or not item.get("due")
+            elif any("id" not in item or "deleted_at" not in item or (not item.get("due") and not item.get("undated"))
                      for item in items):
                 # Preserve the user's previous JSON verbatim before adding IDs or deadlines.
                 backup = self.path.with_name("before-upgrade-" + uid()[:12] + ".json")
@@ -371,12 +385,21 @@ class Store:
                 self.save(self.tasks)
 
     def purge_expired(self, day):
-        kept = [task for task in self.tasks if not task.expired(day)]
+        kept = retained(self.tasks, day)
         if len(kept) == len(self.tasks):
             return False
+        count = len(self.tasks) - len(kept)
         self.save(kept)
+        logging.info("Trash cleanup removed %d records", count)
         return True
 
     def save(self, tasks):
         atomic_write(self.path, encode(tasks))
         self.tasks = tasks
+
+def retained(tasks, clock):
+    # Scan in bounded groups, with one atomic replacement for the JSON list.
+    kept = []
+    for offset in range(0, len(tasks), 500):
+        kept.extend(t for t in tasks[offset:offset + 500] if not t.expired(clock))
+    return kept

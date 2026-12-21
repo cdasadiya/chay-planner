@@ -102,14 +102,16 @@ class MaintenanceTests(unittest.TestCase):
         job.check(datetime(2028, 2, 29, 23, 59))
         self.assertEqual(len(decode(self.path.read_bytes())), 3)
         job.check(datetime(2028, 3, 1, 0, 0))
-        self.assertEqual(decode(self.path.read_bytes()), [self.t, new])
+        self.assertEqual(decode(self.path.read_bytes()), [self.t, old, new])
+        self.assertFalse(old.expired(datetime.fromisoformat("2028-03-31T04:59:58+00:00")))
+        self.assertTrue(old.expired(datetime.fromisoformat("2028-03-31T04:59:59+00:00")))
         job.check(datetime(2028, 9, 9, 9, 10))
         self.assertEqual(decode(self.path.read_bytes()), [self.t])
         self.send.assert_not_called()
 
     def test_open_window_holds_writer_lock_and_runs_cleanup(self):
         store = self.store()
-        old = replace(self.t, deleted_at="2028-02-03T10:00:00")
+        old = replace(self.t, deleted_at="2028-01-30T10:00:00")
         store.save([old])
         self.assertFalse(cleanup(self.path, date(2028, 3, 1)))
         self.assertEqual(decode(self.path.read_bytes()), [old])
@@ -130,6 +132,7 @@ class MaintenanceTests(unittest.TestCase):
         self.send.assert_not_called()
 
     def test_full_daily_schedule_and_restart(self):
+        self.path.with_name("workspace.json").write_text('{"profiles":{},"notifications":{"interval":3}}')
         self.path.write_bytes(encode([self.t]))
         midnight = self.clock.replace(hour=0)
         job = Schedule(self.path, self.send)
@@ -158,12 +161,13 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("2028-02-29 12:00", result)
         self.assertNotIn(self.t.title, result)
         self.path.write_bytes(encode([self.t]))
-        self.path.with_name("workspace.json").write_text('{"profiles":{"Lee":{}}}')
+        self.path.with_name("workspace.json").write_text('{"profiles":{"Lee":{"role":"Read"}},"notifications":{"interval":3}}')
         Schedule(self.path, self.send).check(self.clock)
         self.assertIn("sign in", self.send.call_args.args[1])
         self.assertNotIn("2028", self.send.call_args.args[1])
 
     def test_empty_slot_and_delivery_failure(self):
+        self.path.with_name("workspace.json").write_text('{"profiles":{},"notifications":{"interval":3}}')
         self.path.write_bytes(b"[]")
         job = Schedule(self.path, self.send)
         job.check(self.clock)
@@ -188,7 +192,9 @@ class MaintenanceTests(unittest.TestCase):
         self.path.write_bytes(raw)
         store = self.store()
         self.assertEqual(next(self.path.parent.glob("before-upgrade-*.json")).read_bytes(), raw)
-        self.assertEqual(store.tasks[0].due, date.today().isoformat())
+        self.assertEqual(store.tasks[0].due, "")
+        self.assertTrue(store.tasks[0].undated)
+        self.assertFalse(store.tasks[0].overdue(self.clock))
         self.assertEqual(store.tasks[0].id, "a"*32)
         self.assertEqual(decode(self.path.read_bytes()), store.tasks)
         for suffix in ("csv", "json"):
@@ -235,3 +241,30 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(custom_alert_hours(self.clock.replace(hour=22)))
         self.assertFalse(custom_alert_hours(self.clock.replace(hour=6)))
         self.assertTrue(custom_alert_hours(self.clock.replace(hour=7)))
+
+    def test_bulk_expiry_and_project_permissions(self):
+        store = self.store()
+        ws = Workspace(store)
+        ws.set_retention(14)
+        store.save([self.t, Task("Other", now(), project="Restricted")])
+        for task in store.tasks.copy():
+            ws.apply(task, None)
+        first, second = store.tasks
+        self.assertEqual((first.deleted_by, first.retention_days), ("Me", 14))
+        ws.account("Admin", "Admin", "owner-test")
+        ws.account("Lee", "Edit", "reader-test", {"Restricted": "Hidden"})
+        ws.login("Lee", "reader-test")
+        self.assertEqual(ws.visible(True), [first])
+        with self.assertRaises(PermissionError):
+            ws.bulk_trash([first, second], True)
+        self.assertEqual(store.tasks, [first, second])
+        ws.login("Admin", "owner-test")
+        ws.bulk_trash([first, second])
+        self.assertEqual(len(ws.visible()), 2)
+        self.assertFalse(ws.visible()[0].deleted_by)
+        with self.assertRaises(ValueError):
+            ws.bulk_trash([first, second], True)
+        for task in store.tasks.copy():
+            ws.apply(task, None)
+        ws.bulk_trash(store.tasks, True)
+        self.assertFalse(store.tasks)

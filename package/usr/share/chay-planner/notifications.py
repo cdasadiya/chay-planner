@@ -75,3 +75,39 @@ class PersonalAlerts:
             return cls(**prefs.get("notifications", {}))
         except (TypeError, ValueError):
             return cls(reminders=False, focus=False)
+
+
+CATEGORIES = ("Overdue", "Today", "Tomorrow", "Later", "High priority")
+
+
+@dataclass(frozen=True)
+class Digest:
+    daily: bool = True
+    time: str = "09:45"
+    zone: str = "Asia/Kolkata"
+    desktop: bool = True
+    inbox: bool = True
+    categories: tuple = CATEGORIES
+
+    def __post_init__(self):
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        minutes(self.time)
+        try:
+            ZoneInfo(self.zone)
+        except (ValueError, ZoneInfoNotFoundError) as error:
+            raise ValueError("Choose a valid timezone.") from error
+        if any(type(v) is not bool for v in (self.daily, self.desktop, self.inbox)):
+            raise ValueError("Invalid delivery settings")
+        if not self.categories or any(c not in CATEGORIES for c in self.categories):
+            raise ValueError("Choose at least one task category.")
+        object.__setattr__(self, "categories", tuple(self.categories))
+
+    @classmethod
+    def load(cls, config, user):
+        prefs = config.get("preferences", {}).get(user, {})
+        try:
+            daily = config.get("default_daily", "notifications" not in config)
+            return cls(**prefs.get("digest", {"daily": daily}))
+        except (TypeError, ValueError, AttributeError):
+            # Keep settings editable without exposing tasks on invalid configuration.
+            return cls(desktop=False, inbox=False)

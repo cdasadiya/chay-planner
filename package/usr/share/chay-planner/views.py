@@ -32,6 +32,8 @@ def destination(widget, ui, action):
 
 
 def schedule_text(task):
+    if task.undated:
+        return "Set deadline"
     day = date.fromisoformat(task.due)
     offset = (day - date.today()).days
     when = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}.get(offset, day.strftime("%b %-d"))
@@ -80,9 +82,19 @@ def task_row(ui, task):
     detail.set_halign(Gtk.Align.FILL)
     day = schedule_text(task)
     overdue = task.overdue(datetime.now())
-    due = label(("Overdue · " if overdue else "") + day, "late" if overdue else "timestamp")
+    prefix = "Done · " if task.completed else "Overdue · " if overdue else ""
+    tone = ("complete" if task.completed else "neutral" if task.undated else "late" if overdue
+            else "today" if day.startswith("Today") else "tomorrow" if day.startswith("Tomorrow") else "future")
+    due = label(prefix + day, "timestamp", tone)
     due.set_tooltip_text(f"Deadline {task.due} {task.deadline_time or '23:59'}\n"
                          "Created " + task.created_at[:16].replace("T", " "))
+    if task.undated:
+        due.set_tooltip_text("Choose a deadline in Schedule")
+    elif not task.completed:
+        delta = datetime.fromisoformat(task.due + "T" + (task.deadline_time or "23:59")) - datetime.now()
+        hours, minutes = divmod(int(abs(delta.total_seconds()) / 60), 60)
+        due.set_tooltip_text(due.get_tooltip_text() + f"\n{hours}h {minutes}m " +
+                             ("overdue" if overdue else "remaining"))
     badge = label(task.priority, "badge", task.priority.lower())
     badge.set_valign(Gtk.Align.CENTER)
     ink = "#afc9c1" if ui.ws.prefs.get("theme") == "Dark" else "#617573"
@@ -106,16 +118,23 @@ def task_row(ui, task):
 
 def trash_row(ui, task):
     deleted = datetime.fromisoformat(task.deleted_at).strftime("%b %-d at %H:%M")
-    status = "Completed" if task.completed else "Pending"
+    status = "Completed" if task.completed else "In progress" if task.doing else "Pending"
+    expiry = task.expiry()
+    days = max(0, (expiry - datetime.now().astimezone()).days)
+    check = Gtk.CheckButton(active=task.id in ui.selected_trash)
+    check.get_accessible().set_name("Select " + task.title)
+    check.set_sensitive(ui.ws.editable(task))
+    check.connect("toggled", lambda w: ui.select_trash(task.id, w.get_active()))
     detail = box(small(task.title, "title-text"),
-                 small(f"{status}   ·   Deleted {deleted}   ·   Due {task.due}"), spacing=4)
+                 small(f"{status} · {task.project or task.folder or 'Inbox'} · {deleted} · {task.deleted_by or 'Unknown'}"),
+                 small(f"Expires {expiry:%Y-%m-%d %H:%M} · {days} full days left"), spacing=4)
     restore = button(line(symbol("edit-undo"), label("Restore"), spacing=5),
                      "Restore task", lambda: ui.restore(task), "restore")
     erase = button(label("Delete permanently"), "Delete permanently",
                    lambda: ui.erase(task), "erase")
     restore.set_sensitive(ui.ws.editable(task))
     erase.set_sensitive(ui.ws.editable(task))
-    return styled(line(detail, restore, erase, spacing=12), "task")
+    return styled(line(check, detail, restore, erase, spacing=12), "task")
 
 
 def card(ui, task, calendar_view=False):
@@ -187,7 +206,7 @@ def calendar_view(ui, tasks, month):
             if month and selected.month != day.month:
                 styled(content, "outside")
             content.set_size_request(-1, 82 if month else 250)
-            scheduled = sorted((t for t in tasks if t.due == key), key=lambda t: t.time)
+            scheduled = sorted((t for t in tasks if not t.undated and t.due == key), key=lambda t: t.time)
             for task in scheduled:
                 content.add(card(ui, task, True))
             if not month:

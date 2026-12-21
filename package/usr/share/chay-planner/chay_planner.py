@@ -9,11 +9,13 @@ from pathlib import Path
 
 from widgets import (Gdk, GdkPixbuf, GLib, Gtk, HERE, ICON, alert, box, button, clear,
                      confirm, dropdown, entry, glyph, guarded, label, line, popup, scroll,
-                     small, styled, symbol, title_from)
+                     small, spin, styled, symbol, title_from)
 from audio import record
 from editor import Editor
 from maintenance import custom_alert_hours, send_notification
-from notification_ui import NotificationDialog
+from notification_ui import NotificationDialog, centre
+from inbox import history
+from notifications import Digest
 from planner import SCOPES, Workspace, in_scope
 from tasks import ORDERS, Store, Task, next_month, now, quick_add, select
 from tools_ui import (ACCENTS, Focus, accounts, data_dialog, import_tasks, template_link, login, plan_day, preferences,
@@ -43,8 +45,11 @@ class Dashboard(Gtk.ApplicationWindow):
         self.scanning = False
         self.ticks = 0
         self.busy = False
-        self.set_default_size(1110, 730)
-        self.set_size_request(840, 555)
+        screen = self.get_display().get_primary_monitor() or self.get_display().get_monitor(0)
+        area = screen.get_workarea()
+        self.narrow_monitor = area.width < 900
+        self.set_default_size(min(1110, area.width - 64), min(730, area.height - 100))
+        self.set_size_request(600, 480)
         self.set_icon_from_file(str(ICON))
         self.set_name("chay-planner")
         self.css = Gtk.CssProvider()
@@ -66,7 +71,7 @@ class Dashboard(Gtk.ApplicationWindow):
             tab = button(label(name), name, lambda n=name: self.set_mode(n), "mode")
             self.modes[name] = tab
             modes.add(tab)
-        header.set_custom_title(modes)
+        header.set_custom_title(Gtk.Box())
         self.search = styled(Gtk.SearchEntry(placeholder_text="Search tasks", width_chars=18), "search")
         self.search.set_tooltip_text('Ctrl+F · Try #work, priority:high or owner:Me')
         self.search.connect("changed", lambda _: self.refresh())
@@ -75,7 +80,9 @@ class Dashboard(Gtk.ApplicationWindow):
         header.pack_end(button(symbol("preferences-system"), "Preferences", lambda: preferences(self)))
         header.pack_end(button(line(symbol("alarm"), self.timer_text), "Focus & progress", self.focus.show))
         header.pack_end(button(symbol("bookmark-new"), "Save current view", lambda: save_search(self)))
-        header.pack_end(self.search)
+        self.unread = label("")
+        header.pack_end(button(line(symbol("preferences-system-notifications"), self.unread, spacing=2),
+                               "Notification centre", lambda: guarded(self, lambda: centre(self))))
         self.set_titlebar(header)
 
         self.side = styled(box(spacing=2), "navigation")
@@ -87,7 +94,7 @@ class Dashboard(Gtk.ApplicationWindow):
         body.set_hexpand(True)
         self.add(line(self.side_panel, body, spacing=0))
         banner = styled(box(spacing=4), "banner")
-        banner.connect("size-allocate", lambda w, rect: self.mark(w, "wide", rect.width > 865))
+        banner.connect("size-allocate", self.fit_banner)
         self.today = label("", "date")
         banner.add(line(glyph("calendar", 16, "#336b60"), self.today))
         self.scope = small("Today", "heading")
@@ -101,6 +108,10 @@ class Dashboard(Gtk.ApplicationWindow):
                                glyph("done", 18, "#087660"), self.done, label("completed"),
                                spacing=6), "counts"))
         self.banner = banner
+        self.search.set_hexpand(True)
+        toolbar = line(modes, self.search, spacing=12)
+        toolbar.set_margin_bottom(10)
+        body.add(toolbar)
         body.add(banner)
         self.entry = styled(entry("", "Add a task, e.g. Submit deck by Friday 4pm #work"), "new")
         self.entry.connect("activate", self.add_task)
@@ -118,6 +129,18 @@ class Dashboard(Gtk.ApplicationWindow):
         self.trash_note.get_children()[0].show()
         self.trash_note.get_children()[1].show()
         body.add(self.trash_note)
+        self.selected_trash = set()
+        self.selection = label("0 selected")
+        self.trash_actions = line(self.selection,
+            button(label("Restore"), "Restore selected tasks", lambda: self.bulk(False)),
+            button(label("Delete selected"), "Permanently delete selected", lambda: self.bulk(True)),
+            button(label("Empty Trash"), "Delete all editable trashed tasks", lambda: self.bulk(True, True)))
+        self.trash_actions.show_all()
+        self.trash_actions.set_no_show_all(True)
+        body.add(self.trash_actions)
+        self.retention_button = button(label("Retention"), "Retention for future deletions", self.retention_dialog)
+        self.trash_note.add(self.retention_button)
+        self.retention_button.show_all()
         self.filters = styled(Gtk.Box(spacing=3), "filters")
         self.tabs = {}
         for name in ("All", "Pending", "Completed"):
@@ -131,6 +154,7 @@ class Dashboard(Gtk.ApplicationWindow):
         self.rows = box(spacing=0)
         self.rows.set_valign(Gtk.Align.START)
         self.scroll = scroll(self.rows)
+        self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         body.add(self.scroll)
         self.connect("key-press-event", self.shortcut)
         self.tabs["All"].grab_focus()
@@ -138,6 +162,13 @@ class Dashboard(Gtk.ApplicationWindow):
         self.refresh()
         self.timer = GLib.timeout_add_seconds(1, self.tick)
         self.connect("destroy", self.shutdown)
+
+    def fit_banner(self, banner, rect):
+        self.mark(banner, "wide", rect.width > 865)
+        self.mark(banner, "narrow", rect.width < 560)
+        hint = "Add a task" if rect.width < 620 else "Add a task, e.g. Submit deck by Friday 4pm #work"
+        if self.entry.get_placeholder_text() != hint:
+            self.entry.set_placeholder_text(hint)
 
     def shutdown(self, *_):
         self.alive = False
@@ -208,7 +239,7 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def navigation(self, tasks):
         collapsed = self.ws.prefs.get("sidebar_collapsed", False)
-        self.side_panel.set_size_request(64 if collapsed else 222, -1)
+        self.side_panel.set_size_request(64 if collapsed else 192 if self.narrow_monitor else 222, -1)
         self.mark(self.side_panel, "rail", collapsed)
         self.brand.set_visible(not collapsed)
         hint = "Open sidebar" if collapsed else "Close sidebar"
@@ -362,7 +393,15 @@ class Dashboard(Gtk.ApplicationWindow):
             self.cursor = date(y, m + 1, 1)
         self.refresh()
 
+    def update_badge(self):
+        try:
+            count = sum(fresh for _, _, fresh in history(self.ws))
+            self.unread.set_text(str(count) if count else "")
+        except (OSError, ValueError):
+            self.unread.set_text("!")
+
     def refresh(self, reset=True):
+        self.update_badge()
         self.day = date.today()
         self.today.set_text(self.day.strftime("%A, %B %-d").upper())
         tasks = self.ws.visible()
@@ -371,9 +410,10 @@ class Dashboard(Gtk.ApplicationWindow):
         if self.in_trash:
             tasks = self.ws.visible(trash=True)
             self.mode = "List"
-            date_text = next_month(self.day).strftime("%B %-d, %Y")
             self.trash_note.get_children()[1].set_text(
-                f"Trash clears automatically on {date_text}. Restore tasks before then.")
+                f"New deletions are kept for {self.ws.retention} days. Each task expires separately.")
+        self.trash_actions.set_visible(self.in_trash)
+        self.retention_button.set_visible(self.ws.admin)
         self.trash_note.set_visible(self.in_trash)
         self.composer.set_no_show_all(self.in_trash)
         self.composer.set_visible(not self.in_trash)
@@ -398,6 +438,8 @@ class Dashboard(Gtk.ApplicationWindow):
                                     "Edit" in self.ws.profiles[self.ws.user]["overrides"].values())
         clear(self.rows)
         shown = [t for _, t in visible]
+        self.selected_trash.intersection_update(t.id for t in shown if self.in_trash and self.ws.editable(t))
+        self.selection.set_text(f"{len(self.selected_trash)} selected")
         if self.mode == "Board":
             self.rows.add(board(self, shown))
         elif self.mode in ("Week", "Month"):
@@ -502,15 +544,48 @@ class Dashboard(Gtk.ApplicationWindow):
         Editor(self, task, self.ws.editable(task)).run(lambda new: self.ws.apply(task, new))
         self.refresh(False)
 
+    def retention_dialog(self):
+        window = popup(self, "Trash retention")
+        days = spin(self.ws.retention, 3650)
+        window.get_content_area().add(line(label("Days for future deletions"), days))
+        window.show_all()
+        if window.run() == Gtk.ResponseType.OK:
+            guarded(window, lambda: self.ws.set_retention(days.get_value_as_int()))
+            self.refresh(False)
+        window.destroy()
+
+    def select_trash(self, key, active):
+        (self.selected_trash.add if active else self.selected_trash.discard)(key)
+        self.selection.set_text(f"{len(self.selected_trash)} selected")
+
+    def bulk(self, permanent, empty=False):
+        tasks = [t for t in self.ws.visible(trash=True) if self.ws.editable(t)
+                 and (empty or t.id in self.selected_trash)]
+        if not tasks:
+            alert(self, "No selection", "Select editable tasks first.", Gtk.MessageType.INFO)
+            return
+        if permanent and not confirm(self, "Delete permanently?",
+                f"Delete {len(tasks)} tasks and their files? " +
+                ("This includes all editable tasks hidden by filters. " if empty else "") +
+                "This cannot be undone.", "Delete permanently"):
+            return
+        self.apply_trash(tasks, permanent)
+
+    def apply_trash(self, tasks, permanent):
+        def apply():
+            self.ws.bulk_trash(tasks, permanent)
+            self.refresh(False)
+            if not permanent:
+                self.trash_note.get_children()[1].set_text(f"Restored {len(tasks)} task(s) to their original lists.")
+        guarded(self, apply)
+
     def delete(self, task):
-        end = next_month(date.today()).strftime("%B %-d, %Y")
-        if confirm(self, "Move task to Trash?", f"Restore it before {end}, when Trash clears.\n\n{task.title}",
+        if confirm(self, "Move task to Trash?", f"Restore within {self.ws.retention} days.\n\n{task.title}",
                    "Move to Trash"):
             self.change(task, None)
 
     def restore(self, task):
-        guarded(self, lambda: self.ws.from_trash(task))
-        self.refresh(False)
+        self.apply_trash([task], False)
 
     def erase(self, task):
         if confirm(self, "Delete permanently?",
@@ -551,7 +626,7 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def notify(self, title, message):
         app = self.get_application()
-        if app and app.get_dbus_connection():
+        if app and app.get_dbus_connection() and Digest.load(self.ws.config, self.ws.user).desktop:
             send_notification(app.get_dbus_connection(), title, message, wait=False)
 
     def scan(self):
@@ -584,7 +659,7 @@ class Dashboard(Gtk.ApplicationWindow):
                 and (not self.cleanup_failed or self.minute != minute)):
             self.busy = True
             try:
-                self.store.purge_expired(clock.date())
+                self.store.purge_expired(clock.astimezone())
                 self.cleaned = clock.date()
                 self.cleanup_failed = False
                 self.refresh(False)
@@ -603,6 +678,8 @@ class Dashboard(Gtk.ApplicationWindow):
         if (self.ticks % 30 == 0 and self.ws.prefs.get("wifi") and not self.scanning
                 and any(t.place and not t.completed for t in self.ws.visible())):
             self.scan()
+        if self.ticks % 15 == 0:
+            self.update_badge()
         self.ticks += 1
         if self.ticks % 10 != 1 or self.busy:
             return True
@@ -621,7 +698,7 @@ class Dashboard(Gtk.ApplicationWindow):
         for task in self.ws.alerts(datetime.now(), place):
             if not custom_alert_hours(datetime.now(), self.ws.schedule):
                 break
-            self.notify("Chay Planner reminder", task.title)
+            self.notify("Chay Planner reminder", f"{task.title} · {task.due} {task.deadline_time or '23:59'}")
             dialog = popup(self, "Task reminder", "Dismiss")
             dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label(f"Snooze {snooze} min")
             dialog.get_content_area().add(box(small(task.title, "column-title"),

@@ -18,6 +18,7 @@ class NotificationDialogTests(DashboardCase):
 
     def test_save_preview_restart_and_cancel(self):
         panel = self.dialog()
+        panel.daily.set_active(False)
         panel.start.set_text("09:20")
         panel.end.set_text("16:35")
         panel.interval.set_active(4)
