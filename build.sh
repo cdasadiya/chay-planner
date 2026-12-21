@@ -10,10 +10,11 @@ chmod 755 "$stage"
 install -Dm644 package/DEBIAN/control "$stage/DEBIAN/control"
 cd package
 app=usr/share/chay-planner
+install -Dm644 ../task-template.csv "$stage/$app/task-template.csv"
 install -Dm755 "$app/chay_planner.py" "$stage/$app/chay_planner.py"
 for file in "$app/tasks.py" "$app/planner.py" "$app/editor.py" "$app/widgets.py" \
             "$app/notifications.py" "$app/notification_ui.py" \
-            "$app/maintenance.py" "$app/views.py" "$app/tools_ui.py" "$app/audio.py" "$app/transfer.py" "$app/task-template.csv" "$app/style.css" "$app/valley.svg" \
+            "$app/maintenance.py" "$app/views.py" "$app/tools_ui.py" "$app/audio.py" "$app/transfer.py" "$app/style.css" "$app/valley.svg" \
             etc/xdg/autostart/chay-planner-reminders.desktop \
             usr/share/applications/chay-planner.desktop \
             usr/share/icons/hicolor/scalable/apps/chay-planner.svg

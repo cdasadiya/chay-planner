@@ -29,7 +29,7 @@
 
 **New in 2.4** · Choose **Add new task → Add manually** for the editor, or **Import tasks from template** to open the file picker directly. Press Enter in the quick-add field to save a typed task immediately.
 
-**Batch import** · [Download the CSV task template](package/usr/share/chay-planner/task-template.csv) or save it offline from **Import & export**.
+**Batch import** · [Download the CSV task template](task-template.csv) or save it offline from **Import & export**.
 
 **New in 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
 

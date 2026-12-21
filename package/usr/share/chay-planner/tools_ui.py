@@ -128,6 +128,12 @@ def preferences(ui):
     window.destroy()
 
 
+# The Debian build places the repository template beside the application.
+TEMPLATE = HERE / "task-template.csv"
+if HERE.parents[2].name == "package":
+    TEMPLATE = HERE.parents[3] / "task-template.csv"
+
+
 def save_template(ui, window):
     path = choose_file(window, "Save task template", "task-template.csv")
     if path:
@@ -135,12 +141,12 @@ def save_template(ui, window):
             raise ValueError("Save the template outside the planner data directory.")
         if path.suffix.lower() != ".csv":
             raise ValueError("Use a .csv filename.")
-        atomic_write(path, (HERE / "task-template.csv").read_bytes())
+        atomic_write(path, TEMPLATE.read_bytes())
         alert(window, "Template saved", "Replace the two example rows with your tasks, then choose Import tasks.", Gtk.MessageType.INFO)
 
 
 def template_link(ui, window, popover=None):
-    link = Gtk.LinkButton.new_with_label((HERE / "task-template.csv").as_uri(),
+    link = Gtk.LinkButton.new_with_label(TEMPLATE.as_uri(),
                                          "Download CSV template")
     link.set_tooltip_text("Save a reusable task template")
 
