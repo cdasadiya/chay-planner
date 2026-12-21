@@ -80,3 +80,8 @@ class DigestTests(unittest.TestCase):
         self.job.check(first)
         self.job.check(first + timedelta(hours=1))
         self.send.assert_called_once()
+    def test_invalid_zone_disables_delivery(self):
+        self.ws.prefer(digest={"zone": "Missing/Invalid"})
+        self.job.check(self.clock)
+        self.send.assert_not_called()
+        self.assertFalse(list(history(self.ws)))

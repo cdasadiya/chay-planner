@@ -105,4 +105,9 @@ class Digest:
     @classmethod
     def load(cls, config, user):
         prefs = config.get("preferences", {}).get(user, {})
-        return cls(**prefs.get("digest", {"daily": config.get("default_daily", "notifications" not in config)}))
+        try:
+            daily = config.get("default_daily", "notifications" not in config)
+            return cls(**prefs.get("digest", {"daily": daily}))
+        except (TypeError, ValueError, AttributeError):
+            # Keep settings editable without exposing tasks on invalid configuration.
+            return cls(desktop=False, inbox=False)
