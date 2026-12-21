@@ -4,9 +4,10 @@ import hmac
 import json
 import os
 import re
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
+from notifications import NotificationSchedule, PersonalAlerts
 from tasks import atomic_write, encode, now, uid
 
 ROLES = ("Read", "Edit", "Admin")
@@ -104,6 +105,26 @@ class Workspace:
         if not self.user:
             raise PermissionError("Sign in first")
         self.configure(preferences={**self.config["preferences"], self.user: {**self.prefs, **updates}})
+
+    @property
+    def schedule(self):
+        return NotificationSchedule.load(self.config)
+
+    @property
+    def personal_alerts(self):
+        return PersonalAlerts.load(self.prefs)
+
+    def save_notifications(self, schedule, personal):
+        if not self.user or (not self.admin and schedule != self.schedule):
+            raise PermissionError("Only administrators can change the shared schedule")
+        if not isinstance(schedule, NotificationSchedule) or not isinstance(personal, PersonalAlerts):
+            raise ValueError("Invalid notification settings")
+        # Commit both sets of options in a single atomic workspace update.
+        prefs = {**self.prefs, "notifications": asdict(personal)}
+        changes = {"preferences": {**self.config["preferences"], self.user: prefs}}
+        if self.admin:
+            changes["notifications"] = asdict(schedule)
+        self.configure(**changes)
 
     def account(self, name, role, password="", overrides=None, remove=False):
         if not self.admin:
@@ -243,6 +264,8 @@ class Workspace:
 
     def alerts(self, clock, place=""):
         """Collect pending alerts for the active profile. Persist snooze across restarts."""
+        if not self.personal_alerts.reminders or not self.schedule.allows_reminders(clock):
+            return []
         alerts = self.prefs.get("alerts", {}).copy()
         result = []
         for task in self.visible():

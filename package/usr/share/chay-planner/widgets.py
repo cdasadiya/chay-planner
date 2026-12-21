@@ -71,14 +71,14 @@ def button(content, hint, action, kind="plain"):
     return control
 
 
-def dropdown(content, hint, options, choose):
-    control = styled(Gtk.MenuButton(), "plain")
+def dropdown(content, hint, options, choose, *, kind="plain", display=str):
+    control = styled(Gtk.MenuButton(), kind)
     control.set_tooltip_text(hint)
     control.get_accessible().set_name(hint)
     control.add(content)
     menu = Gtk.Menu()
     for option in options:
-        item = Gtk.MenuItem(label=option)
+        item = Gtk.MenuItem(label=display(option))
         item.connect("activate", lambda _, value=option: choose(value))
         menu.append(item)
     menu.show_all()

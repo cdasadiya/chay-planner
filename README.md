@@ -5,6 +5,7 @@
 <p align="center">A daily task planner for Ubuntu and Debian. Plan your day, track deadlines and recover deleted tasks, all offline.</p>
 <p align="center">
   <a href="#install-or-upgrade">Install</a> ·
+  <a href="#sidebar">Sidebar</a> ·
   <a href="#daily-notifications">Notifications</a> ·
   <a href="#trash-and-recovery">Trash</a> ·
   <a href="#data-import-and-backups">Backups</a> ·
@@ -26,14 +27,14 @@
 | **Personalization** | Choose a light or dark theme, accent color and compact rows. Use keyboard shortcuts or optional offline dictation. |
 | **Data** | Recover tasks from Trash, make backups and move tasks between JSON, CSV and Markdown. |
 
-**New in 2.1** · Every task has a deadline. Pending summaries appear every three hours through 10 PM. Trash gives you a chance to restore deleted tasks before monthly cleanup.
+**New in 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
 
 ## Install or upgrade
 
-Close any running version. [Build the package](#build-and-test) or use a copy of the 2.1 Debian package. From the directory containing the file, run
+Close any running version. [Build the package](#build-and-test) or use a copy of the 2.2 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.1.0-1_all.deb
+sudo apt install ./chay-planner_2.2.0-1_all.deb
 chay-planner
 ```
 
@@ -50,6 +51,14 @@ The application runs locally using Python, GTK and plain JSON. It requires no on
 | Automatic place reminders | NetworkManager with `nmcli`. Enable Wi-Fi detection in Preferences. Manual check-in works without it. |
 
 For voice support on distributions with these packages, run `sudo apt install ffmpeg pocketsphinx-en-us`. Check for the speech filter with `ffmpeg -hide_banner -filters | grep asr`. The recognizer uses `/usr/share/pocketsphinx/model/en-us`. Recording starts only when requested. Voice notes are limited to two minutes. Dictation audio is temporary.
+
+## Sidebar
+
+Click the **sidebar icon** next to Chay Planner or press **Ctrl+B** to switch between labels and icons. Click the same icon at the top left to expand again. Your current view, filters, search and unsaved quick-add text stay in place. Each local profile remembers its choice.
+
+Hover over an icon for its name. In the collapsed sidebar, use the star, folder and bookmark menus to open saved views, projects and tags. Each menu appears when it has entries. The bell opens **Notifications** in either layout.
+
+![Collapsed sidebar showing icon navigation alongside the full task list](docs/sidebar.png)
 
 ## Plan a day
 
@@ -75,7 +84,24 @@ Use the pencil beside the new task field for a detailed task. Click an existing 
 
 ## Daily notifications
 
-During a signed-in desktop session, Chay Planner sends a single summary of all pending tasks at each of these local times.
+Open the **Notifications** bell in the sidebar or choose **Preferences → Notifications**. Changes take effect when you click **Save**. The background helper checks for updates every 15 seconds, so you can leave it running.
+
+![Notification settings for weekday summaries every two hours with a final alert at 20:45](docs/notifications.png)
+
+| Setting | How it works |
+| --- | --- |
+| **Allow notifications** | Mute or enable all Chay Planner alerts. Timers, progress tracking and monthly Trash cleanup continue while muted. |
+| **Pending task summaries** | Turn background summaries on or off independently of individual reminders. |
+| **Start, End and days** | Select one or more weekdays and a same-day range in local 24-hour time. This range also applies to individual time and place reminders. |
+| **Summary frequency** | Choose every 1–12 hours or **At end only**. The preview lists exact delivery times. The final summary always falls at the end time, even if the last interval is shorter. |
+| **Task reminders** | Enable time and place alerts for your profile. Set snooze from 1 to 120 minutes. |
+| **Focus and break alerts** | Enable the banner and sound when a timer ends. Focus timers run independently of the task schedule. |
+
+Use **Send test** to check desktop delivery immediately. **Restore defaults** resets the draft. **Cancel** discards edits. With multiple profiles, an administrator manages the shared schedule and master switch. Each profile controls its own task reminders, snooze and focus alerts.
+
+### Default schedule
+
+By default, pending summaries run daily at these local times.
 
 | Morning | Afternoon | Evening |
 | --- | --- | --- |
@@ -88,7 +114,7 @@ During a signed-in desktop session, Chay Planner sends a single summary of all p
 
 ### Custom reminders
 
-Keep the window open or minimized for individual time and place reminders. Choose **Dismiss** or **Snooze 10 min**. Time reminders that become due during quiet hours wait until the app is active between 07:00 and 22:00. Place reminders require a current match. The 22:00 summary closes the day. Manually started focus timers run independently.
+Keep the window open or minimized for individual time and place reminders. Choose **Dismiss** or **Snooze** (10 minutes by default). Time reminders that become due outside the chosen days or hours wait until the next active period. Place reminders require a current match. Individual reminders stop at the end time to leave the final slot for the summary.
 
 ## Trash and recovery
 
@@ -140,6 +166,7 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+B | Open or close the sidebar |
 | Ctrl+N | Focus quick add |
 | Ctrl+Shift+N | Open detailed editor |
 | Ctrl+D | Dictate a title |
@@ -149,7 +176,7 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 ## Data, import and backups
 
-The data directory is `~/.local/share/chay-planner/`. The app reads `tasks.json` on startup, creates an empty list when needed, and saves changes atomically. `workspace.json` holds profile settings, salted password hashes, saved searches, plans and alert state. Close the app before manually editing or restoring either file.
+The data directory is `~/.local/share/chay-planner/`. The app reads `tasks.json` on startup, creates an empty list when needed, and saves changes atomically. `workspace.json` holds the shared schedule, sidebar and reminder preferences, salted password hashes, saved searches, plans and alert state. Close the app before manually editing or restoring either file.
 
 On upgrade, Chay Planner saves the original task file as `before-upgrade-*.json` before adding missing IDs, deadlines or Trash fields. Pending tasks without dates default to today. Completed tasks without dates use their completion date. Existing dates and IDs are preserved. If the current list is missing, the app checks `~/.local/share/chay-to-do/tasks.json` followed by `~/.local/share/dayleaf/tasks.json`. It leaves those originals untouched. An existing empty list takes precedence.
 
@@ -171,9 +198,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.1.0-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.1.0-1_all.deb
-sudo apt install ./dist/chay-planner_2.1.0-1_all.deb
+dpkg-deb --info dist/chay-planner_2.2.0-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.2.0-1_all.deb
+sudo apt install ./dist/chay-planner_2.2.0-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
@@ -206,6 +233,8 @@ package/
         └── chay-planner/
             ├── chay_planner.py            Dashboard and application lifecycle
             ├── maintenance.py             Scheduled notifications and cleanup
+            ├── notifications.py           Delivery schedule and personal alerts
+            ├── notification_ui.py         Notification settings and preview
             ├── tasks.py                   Model, quick add, search and JSON store
             ├── planner.py                 Workspace, roles and task operations
             ├── editor.py
@@ -225,7 +254,9 @@ package/
 - [ ] Add and edit a task, toggle completion, search and filter. Restart and verify the status, due time and notes.
 - [ ] Cancel a deletion, then move a task to Trash. Restore it and check its attachments. Trash it again and confirm permanent deletion.
 - [ ] Verify the cleanup date and test monthly expiry with disposable records dated in the previous and current months.
-- [ ] Allow desktop banners, leave a pending task and close the window. Check the next scheduled summary and the final 22:00 alert. Complete all tasks and verify silence.
+- [ ] Toggle the sidebar with its icon and Ctrl+B. Try the collapsed group menus. Restart and verify the layout for each profile.
+- [ ] Use Send test, change days and hours and verify the preview. Check Cancel, Save and Restore defaults. Try muted task and timer alerts.
+- [ ] Allow desktop banners, leave a pending task and close the window. Check the next scheduled summary and the final alert. Complete all tasks and verify silence.
 - [ ] Drag rows, move a board card and reschedule a calendar block. Restart and check dates, order and status.
 - [ ] Complete a habit twice after reopening the first occurrence. Verify only one next occurrence.
 - [ ] Test reminders, snoozing and a saved place. Verify voice capture on a system with a microphone.

@@ -9,23 +9,23 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
+from notifications import NotificationSchedule
 from tasks import atomic_write, decode, encode
 
 DATA = Path.home() / ".local/share/chay-planner/tasks.json"
-HOURS = tuple(range(7, 23, 3))
+DEFAULT_SCHEDULE = NotificationSchedule()
 INTERVAL = 15
 
 
-def slot(clock):
+def slot(clock, schedule=DEFAULT_SCHEDULE):
     """Only deliver in the scheduled minute. Never replay overnight or missed slots."""
-    if clock.hour in HOURS and clock.minute == 0:
+    if schedule.summaries and schedule.active(clock) and clock.strftime("%H:%M") in schedule.times:
         return clock.strftime("%Y-%m-%dT%H:%M")
     return None
 
 
-def custom_alert_hours(clock):
-    # The 22:00 summary is the final automatic task notification.
-    return HOURS[0] <= clock.hour < HOURS[-1]
+def custom_alert_hours(clock, schedule=DEFAULT_SCHEDULE):
+    return schedule.allows_reminders(clock)
 
 
 def summary(tasks, clock, private=False):
@@ -43,7 +43,7 @@ def summary(tasks, clock, private=False):
             f"Earliest deadline  {nearest}")
 
 
-def send_notification(bus, title, text, *, wait=True):
+def send_notification(bus, title, text, *, wait=True, callback=None):
     params = GLib.Variant("(susssasa{sv}i)", ("Chay Planner", 0, "chay-planner", title,
         GLib.markup_escape_text(text), [], {"desktop-entry": GLib.Variant("s", "chay-planner")}, 10000))
     address = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -54,7 +54,7 @@ def send_notification(bus, title, text, *, wait=True):
         bus.call_sync(*address)
     else:
         # Never block the GTK event loop on the notification server.
-        bus.call(*address, None, None)
+        bus.call(*address, callback)
 
 
 def cleanup(path, day):
@@ -93,14 +93,22 @@ class Schedule:
         month = clock.year, clock.month
         if month != self.month and cleanup(self.path, clock.date()):
             self.month = month
-        current = slot(clock)
+        # Re-read the atomically replaced settings without restarting the helper.
+        settings = self.path.with_name("workspace.json")
+        try:
+            config = json.loads(settings.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            config = {"profiles": {}}
+        if not isinstance(config, dict) or not isinstance(config.get("profiles"), dict):
+            raise ValueError("Invalid workspace settings")
+        schedule = NotificationSchedule.load(config)
+        current = slot(clock, schedule)
         if not current or current == self.last:
             return
-        settings = self.path.with_name("workspace.json")
-        private = settings.exists() and bool(json.loads(settings.read_text(encoding="utf-8"))["profiles"])
+        private = bool(config["profiles"])
         body = summary(decode(self.path.read_bytes()), clock, private)
         if body:
-            title = "Chay Planner · Last check-in" if clock.hour == HOURS[-1] else "Chay Planner · Pending tasks"
+            title = "Chay Planner · Last check-in" if clock.strftime("%H:%M") == schedule.end else "Chay Planner · Pending tasks"
             self.send(title, body)
         self.last = current
         atomic_write(self.stamp, current.encode())
