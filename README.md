@@ -27,14 +27,16 @@
 | **Personalization** | Choose a light or dark theme, accent color and compact rows. Use keyboard shortcuts or optional offline dictation. |
 | **Data** | Recover tasks from Trash, make backups and move tasks between JSON, CSV and Markdown. |
 
+**New in 2.3** · [Download the CSV task template](package/usr/share/chay-planner/task-template.csv) or save it offline from **Import & export**.
+
 **New in 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
 
 ## Install or upgrade
 
-Close any running version. [Build the package](#build-and-test) or use a copy of the 2.2 Debian package. From the directory containing the file, run
+Close any running version. [Build the package](#build-and-test) or use a copy of the 2.3 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.2.0-1_all.deb
+sudo apt install ./chay-planner_2.3.0-1_all.deb
 chay-planner
 ```
 
@@ -176,6 +178,15 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 ## Data, import and backups
 
+### Import a batch
+
+1. Open **Import & export → Save CSV template**. The template is included in the app and works offline.
+2. Keep the header and replace both examples with your own tasks, one per row. Only `title` is required. Use `YYYY-MM-DD` for `due`, `HH:MM` for `deadline_time`, and `High`, `Medium` or `Low` for priority.
+3. Save as a comma-separated UTF-8 CSV. Choose **Import tasks**, select the file, review the count and sample titles, then confirm once. An invalid row stops the batch before any tasks are added.
+4. Export CSV from this same screen to reuse the format. Import appends copies, so importing a file twice creates duplicates. Only administrators can import.
+
+### Local storage
+
 The data directory is `~/.local/share/chay-planner/`. The app reads `tasks.json` on startup, creates an empty list when needed, and saves changes atomically. `workspace.json` holds the shared schedule, sidebar and reminder preferences, salted password hashes, saved searches, plans and alert state. Close the app before manually editing or restoring either file.
 
 On upgrade, Chay Planner saves the original task file as `before-upgrade-*.json` before adding missing IDs, deadlines or Trash fields. Pending tasks without dates default to today. Completed tasks without dates use their completion date. Existing dates and IDs are preserved. If the current list is missing, the app checks `~/.local/share/chay-to-do/tasks.json` followed by `~/.local/share/dayleaf/tasks.json`. It leaves those originals untouched. An existing empty list takes precedence.
@@ -198,9 +209,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.2.0-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.2.0-1_all.deb
-sudo apt install ./dist/chay-planner_2.2.0-1_all.deb
+dpkg-deb --info dist/chay-planner_2.3.0-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.3.0-1_all.deb
+sudo apt install ./dist/chay-planner_2.3.0-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
