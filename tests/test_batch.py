@@ -55,3 +55,53 @@ class BatchTests(DashboardCase):
         self.ui.ws.import_tasks(read_tasks(path))
         self.assertEqual(len(self.store.tasks), 200)
         self.assertEqual(len(read_tasks(next(path.parent.glob("before-import-*.json")))), 100)
+
+    def test_add_menu(self):
+        self.ui.entry.set_text("Unfinished draft")
+        self.ui.add_button.set_active(True)
+        manual, batch, _, download = self.ui.add_button.get_popover().get_child().get_children()
+        with patch.object(self.ui, "create") as editor:
+            manual.clicked()
+            editor.assert_called_once()
+        folder = self.path.parent / "Downloads"
+        folder.mkdir()
+        sample = folder / "template.csv"
+        with patch("tools_ui.choose_file", side_effect=[sample, None, sample]) as choose, \
+                patch("tools_ui.alert"), patch("tools_ui.confirm", return_value=True):
+            download.clicked()
+            self.assertTrue(sample.exists())
+            batch.clicked()
+            self.assertFalse(self.store.tasks)
+            batch.clicked()
+            self.assertEqual(choose.call_count, 3)
+            self.assertEqual(len(self.store.tasks), 2)
+            self.assertEqual(self.ui.entry.get_text(), "Unfinished draft")
+        self.ui.ws.account("Owner", "Admin", "owner-test")
+        self.ui.ws.account("Editor", "Edit", "editor-test")
+        self.ui.ws.login("Editor", "editor-test")
+        self.ui.reload_user()
+        self.ui.add_button.set_active(True)
+        self.assertFalse(batch.is_sensitive())
+        self.assertTrue(manual.is_sensitive())
+
+    def test_calendar_menus(self):
+        def menus(widget):
+            if isinstance(widget, Gtk.MenuButton):
+                yield widget
+            elif isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    yield from menus(child)
+
+        for mode in ("Week", "Month"):
+            self.ui.set_mode(mode)
+            controls = list(menus(self.ui.rows))
+            self.assertGreaterEqual(len(controls), 14)
+            for control in controls:
+                manual, batch, _, link = control.get_popover().get_child().get_children()
+                self.assertIsInstance(link, Gtk.LinkButton)
+                with patch("tools_ui.choose_file", return_value=None) as picker:
+                    batch.clicked()
+                    picker.assert_called_once()
+                with patch.object(self.ui, "create") as editor:
+                    manual.clicked()
+                    self.assertIn(editor.call_args.args[0], control.get_tooltip_text())

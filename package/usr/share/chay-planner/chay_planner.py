@@ -16,7 +16,7 @@ from maintenance import custom_alert_hours, send_notification
 from notification_ui import NotificationDialog
 from planner import SCOPES, Workspace, in_scope
 from tasks import ORDERS, Store, Task, next_month, now, quick_add, select
-from tools_ui import (ACCENTS, Focus, accounts, data_dialog, login, plan_day, preferences,
+from tools_ui import (ACCENTS, Focus, accounts, data_dialog, import_tasks, template_link, login, plan_day, preferences,
                       save_search)
 from views import board, calendar_view, task_row, trash_row
 
@@ -106,11 +106,12 @@ class Dashboard(Gtk.ApplicationWindow):
         self.entry.connect("activate", self.add_task)
         self.entry.get_accessible().set_name("New task title")
         self.entry.set_tooltip_text("Enter to add · !high  +Project  @owner  #label · Ctrl+N")
+        self.add_button = self.task_menu(line(glyph("plus", 18, "white"), label("Add new task"),
+                                              glyph("down", 16, "white"), spacing=5))
         self.composer = styled(line(self.entry,
                                     button(symbol("audio-input-microphone"), "Dictate (Ctrl+D)", self.dictate),
                                     button(symbol("document-edit"), "Detailed task (Ctrl+Shift+N)", self.create),
-                                    button(line(glyph("plus", 19, "white"), label("Add task"), spacing=5),
-                                           "Add task (Enter)", self.add_task, "primary"), spacing=8), "composer")
+                                    self.add_button, spacing=8), "composer")
         body.add(self.composer)
         self.trash_note = styled(line(symbol("user-trash"), small("", "notice")), "trash-note")
         self.trash_note.set_no_show_all(True)
@@ -392,6 +393,7 @@ class Dashboard(Gtk.ApplicationWindow):
             self.mark(tab, "selected", mode == self.mode)
         self.mark(self.rows, "rows", self.mode == "List")
         self.mark(self.banner, "short", self.mode in ("Week", "Month"))
+        self.add_button.update_permissions()
         self.composer.set_sensitive(self.ws.admin or self.ws.role("") == "Edit" or
                                     "Edit" in self.ws.profiles[self.ws.user]["overrides"].values())
         clear(self.rows)
@@ -448,6 +450,35 @@ class Dashboard(Gtk.ApplicationWindow):
             self.change_scope("All tasks")
         else:
             self.refresh()
+
+    def task_menu(self, content, hint="Add new task", kind="primary", day="", start=""):
+        menu = styled(Gtk.MenuButton(), kind)
+        menu.add(content)
+        menu.set_tooltip_text(hint)
+        menu.get_accessible().set_name(hint)
+        popover = Gtk.Popover()
+
+        def choose(action):
+            popover.popdown()
+            guarded(self, action)
+
+        manual = button(label("Add manually"), "Open task editor",
+                        lambda: choose(lambda: self.create(day, start)))
+        batch = button(label("Import tasks from template…"), "Choose a batch file",
+                       lambda: choose(lambda: import_tasks(self, self)))
+        options = box(manual, batch, Gtk.Separator(), template_link(self, self, popover), spacing=6)
+        options.set_border_width(10)
+        popover.add(options)
+        options.show_all()
+
+        def permissions(*_):
+            batch.set_sensitive(self.ws.admin)
+            batch.set_tooltip_text("Choose a batch file" if self.ws.admin else "Administrator access required")
+
+        menu.update_permissions = permissions
+        permissions()
+        menu.set_popover(popover)
+        return menu
 
     def add_task(self, *_):
         text = title_from(self.entry)

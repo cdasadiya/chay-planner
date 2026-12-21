@@ -27,16 +27,18 @@
 | **Personalization** | Choose a light or dark theme, accent color and compact rows. Use keyboard shortcuts or optional offline dictation. |
 | **Data** | Recover tasks from Trash, make backups and move tasks between JSON, CSV and Markdown. |
 
-**New in 2.3** · [Download the CSV task template](package/usr/share/chay-planner/task-template.csv) or save it offline from **Import & export**.
+**New in 2.4** · Choose **Add new task → Add manually** for the editor, or **Import tasks from template** to open the file picker directly. Press Enter in the quick-add field to save a typed task immediately.
+
+**Batch import** · [Download the CSV task template](package/usr/share/chay-planner/task-template.csv) or save it offline from **Import & export**.
 
 **New in 2.2** · [Customize your notifications](#daily-notifications) and [collapse the sidebar](#sidebar) for more room to plan. Upgrading keeps your existing tasks, Trash, preferences and default notification times.
 
 ## Install or upgrade
 
-Close any running version. [Build the package](#build-and-test) or use a copy of the 2.3 Debian package. From the directory containing the file, run
+Close any running version. [Build the package](#build-and-test) or use a copy of the 2.4 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.3.0-1_all.deb
+sudo apt install ./chay-planner_2.4.0-1_all.deb
 chay-planner
 ```
 
@@ -139,7 +141,7 @@ Search notes, titles, tags, comments, people and checklist text. Combine keyword
 | --- | --- |
 | List | Select **Manual** in the sort menu, then drag a row by its handle. Other sorts include due date, priority, title and creation order. |
 | Board | Drag between To do, In progress and Done. Moving to Done completes the task. |
-| Week and Month | Navigate periods with the arrows. Click a date to create a task or a card to edit its start and duration. Drag a card to another date to move the block and its time reminder. Switching from Today opens the full calendar. |
+| Week and Month | Navigate periods with the arrows. Click a date or the weekly plus button to choose manual entry or batch import. Manual entry uses the selected date. Imported rows use their own deadlines. Click a card to edit its start and duration. Drag a card to another date to move the block and its time reminder. Switching from Today opens the full calendar. |
 
 ![Chay Planner board](docs/board.png)
 
@@ -180,7 +182,7 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 ### Import a batch
 
-1. Open **Import & export → Save CSV template**. The template is included in the app and works offline.
+1. Choose **Download CSV template** under **Add new task** or **Import & export**. The template is included in the app and works offline.
 2. Keep the header and replace both examples with your own tasks, one per row. Only `title` is required. Use `YYYY-MM-DD` for `due`, `HH:MM` for `deadline_time`, and `High`, `Medium` or `Low` for priority.
 3. Save as a comma-separated UTF-8 CSV. Choose **Import tasks**, select the file, review the count and sample titles, then confirm once. An invalid row stops the batch before any tasks are added.
 4. Export CSV from this same screen to reuse the format. Import appends copies, so importing a file twice creates duplicates. Only administrators can import.
@@ -209,9 +211,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.3.0-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.3.0-1_all.deb
-sudo apt install ./dist/chay-planner_2.3.0-1_all.deb
+dpkg-deb --info dist/chay-planner_2.4.0-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.4.0-1_all.deb
+sudo apt install ./dist/chay-planner_2.4.0-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
