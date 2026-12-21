@@ -176,18 +176,40 @@ class Workspace:
         return [t for t in self.store.tasks if bool(t.deleted_at) == trash
                 and self.role(t.project) != "Hidden"]
 
+    @property
+    def retention(self):
+        return self.config.get("retention_days", 30)
+
+    def set_retention(self, days):
+        if not self.admin:
+            raise PermissionError("Administrator access required")
+        if type(days) is not int or not 1 <= days <= 3650:
+            raise ValueError("Choose 1 to 3650 days")
+        self.configure(retention_days=days)
+
     def from_trash(self, task, *, permanent=False):
-        if not self.editable(task):
-            raise PermissionError("You need edit access to this project")
-        if not task.deleted_at or task not in self.store.tasks:
-            raise ValueError("This task is no longer in Trash")
-        tasks = self.store.tasks.copy()
-        if permanent:
-            tasks.remove(task)
-        else:
-            if task.expired(date.today()):
-                raise ValueError("The monthly cleanup has already removed this task")
-            tasks[tasks.index(task)] = replace(task, deleted_at="").log(self.user, "Restored from Trash")
+        self.bulk_trash([task], permanent)
+
+    def bulk_trash(self, selected, permanent=False):
+        current = {t.id: t for t in self.store.tasks}
+        ids = set()
+        for task in selected:
+            if not self.editable(task):
+                raise PermissionError("Project edit access required")
+            if not task.deleted_at or current.get(task.id) != task:
+                raise ValueError("Trash changed. Refresh and try again.")
+            if not permanent and task.expired(datetime.now().astimezone()):
+                raise ValueError("Retention has ended for this task.")
+            ids.add(task.id)
+        if not ids:
+            raise ValueError("Select tasks in Trash first.")
+        tasks = []
+        for task in self.store.tasks:
+            if task.id not in ids:
+                tasks.append(task)
+            elif not permanent:
+                tasks.append(replace(task, deleted_at="", deleted_by="", retention_days=30)
+                             .log(self.user, "Restored from Trash"))
         self.store.save(tasks)
 
     def find(self, key):
@@ -208,7 +230,7 @@ class Workspace:
         else:
             index = tasks.index(original)
             if task is None:
-                tasks[index] = replace(original, deleted_at=now()).log(self.user, "Moved to Trash")
+                tasks[index] = replace(original, deleted_at=now(), deleted_by=self.user, retention_days=self.retention).log(self.user, "Moved to Trash")
             else:
                 if task.id != original.id:
                     raise ValueError("Task ID changed")
@@ -250,7 +272,7 @@ class Workspace:
     def import_tasks(self, received, restore=False):
         if not self.admin:
             raise PermissionError("Only administrators can import or restore")
-        received = [t for t in received if not t.expired(date.today())]
+        received = [t for t in received if not t.expired(datetime.now().astimezone())]
         existing = self.store.tasks
         if existing:
             backup = self.store.path.with_name("before-import-" + uid()[:12] + ".json")

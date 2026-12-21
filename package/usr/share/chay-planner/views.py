@@ -106,16 +106,23 @@ def task_row(ui, task):
 
 def trash_row(ui, task):
     deleted = datetime.fromisoformat(task.deleted_at).strftime("%b %-d at %H:%M")
-    status = "Completed" if task.completed else "Pending"
+    status = "Completed" if task.completed else "In progress" if task.doing else "Pending"
+    expiry = task.expiry()
+    days = max(0, (expiry - datetime.now().astimezone()).days)
+    check = Gtk.CheckButton(active=task.id in ui.selected_trash)
+    check.get_accessible().set_name("Select " + task.title)
+    check.set_sensitive(ui.ws.editable(task))
+    check.connect("toggled", lambda w: ui.select_trash(task.id, w.get_active()))
     detail = box(small(task.title, "title-text"),
-                 small(f"{status}   ·   Deleted {deleted}   ·   Due {task.due}"), spacing=4)
+                 small(f"{status} · {task.project or task.folder or 'Inbox'} · {deleted} · {task.deleted_by or 'Unknown'}"),
+                 small(f"Expires {expiry:%Y-%m-%d %H:%M} · {days} full days left"), spacing=4)
     restore = button(line(symbol("edit-undo"), label("Restore"), spacing=5),
                      "Restore task", lambda: ui.restore(task), "restore")
     erase = button(label("Delete permanently"), "Delete permanently",
                    lambda: ui.erase(task), "erase")
     restore.set_sensitive(ui.ws.editable(task))
     erase.set_sensitive(ui.ws.editable(task))
-    return styled(line(detail, restore, erase, spacing=12), "task")
+    return styled(line(check, detail, restore, erase, spacing=12), "task")
 
 
 def card(ui, task, calendar_view=False):

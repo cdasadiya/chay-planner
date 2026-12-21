@@ -1,4 +1,4 @@
-"""Per-login Ubuntu notification and monthly maintenance agent. No GTK window."""
+"""Per-login Ubuntu notification and daily maintenance agent. No GTK window."""
 import fcntl
 import json
 import logging
@@ -10,7 +10,7 @@ from pathlib import Path
 from gi.repository import Gio, GLib
 
 from notifications import NotificationSchedule
-from tasks import atomic_write, decode, encode
+from tasks import atomic_write, decode, encode, retained
 
 DATA = Path.home() / ".local/share/chay-planner/tasks.json"
 DEFAULT_SCHEDULE = NotificationSchedule()
@@ -66,9 +66,10 @@ def cleanup(path, day):
         except BlockingIOError:
             return False
         tasks = decode(path.read_bytes())
-        kept = [t for t in tasks if not t.expired(day)]
+        kept = retained(tasks, day)
         if len(kept) != len(tasks):
             atomic_write(path, encode(kept))
+            logging.info("Trash cleanup removed %d records", len(tasks) - len(kept))
         return True
     finally:
         os.close(fd)
@@ -81,7 +82,7 @@ class Schedule:
         self.path = path
         self.send = send
         self.stamp = path.with_name("last-summary")
-        self.month = None
+        self.checked_day = None
         try:
             self.last = self.stamp.read_text(encoding="ascii").strip()
         except (FileNotFoundError, UnicodeError):
@@ -90,9 +91,9 @@ class Schedule:
     def check(self, clock):
         if not self.path.exists():
             return
-        month = clock.year, clock.month
-        if month != self.month and cleanup(self.path, clock.date()):
-            self.month = month
+        day = clock.date()
+        if day != self.checked_day and cleanup(self.path, clock):
+            self.checked_day = day
         # Re-read the atomically replaced settings without restarting the helper.
         settings = self.path.with_name("workspace.json")
         try:
@@ -115,6 +116,7 @@ class Schedule:
 
 
 def main():
+    logging.basicConfig(level=logging.INFO)
     # Login on a machine with other users must not create data for non-users.
     if not DATA.is_file():
         return

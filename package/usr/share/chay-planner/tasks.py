@@ -3,6 +3,7 @@ import base64
 import calendar
 import fcntl
 import json
+import logging
 import os
 import re
 import shlex
@@ -52,6 +53,8 @@ class Task:
     due: str = field(default_factory=today_iso)
     deadline_time: str = ""
     deleted_at: str = ""
+    deleted_by: str = ""
+    retention_days: int = 30
     time: str = ""
     minutes: int = 30
     priority: str = "Medium"
@@ -99,6 +102,8 @@ class Task:
             if not re.fullmatch(r"[0-9]{2}:[0-9]{2}", self.deadline_time):
                 raise ValueError("Use HH:MM for the deadline time")
             datetime.strptime(self.deadline_time, "%H:%M")
+        if not 1 <= self.retention_days <= 3650:
+            raise ValueError("Invalid retention")
         if self.deleted_at:
             stamp = datetime.fromisoformat(self.deleted_at)
             if stamp.date().isoformat() != self.deleted_at[:10]:
@@ -132,9 +137,16 @@ class Task:
                 raise ValueError("Invalid filename")
             base64.b64decode(item[1], validate=True)
 
-    def expired(self, day):
-        # Compare local calendar months, including when several months were missed.
-        return bool(self.deleted_at and self.deleted_at[:7] < day.isoformat()[:7])
+    def expiry(self):
+        stamp = datetime.fromisoformat(self.deleted_at)
+        return datetime.fromtimestamp(stamp.timestamp() + 86400 * self.retention_days).astimezone()
+
+    def expired(self, clock):
+        if not self.deleted_at:
+            return False
+        if not isinstance(clock, datetime):
+            clock = datetime.combine(clock, datetime.min.time())
+        return self.expiry().timestamp() <= clock.timestamp()
 
     def overdue(self, clock):
         if self.completed or self.deleted_at:
@@ -325,7 +337,7 @@ class Store:
             except BlockingIOError as error:
                 raise OSError("Chay Planner is already open in another session.") from error
             self._load(legacy_paths)
-            self.purge_expired(date.today())
+            self.purge_expired(datetime.now().astimezone())
         except BaseException:
             self.close()
             raise
@@ -371,12 +383,21 @@ class Store:
                 self.save(self.tasks)
 
     def purge_expired(self, day):
-        kept = [task for task in self.tasks if not task.expired(day)]
+        kept = retained(self.tasks, day)
         if len(kept) == len(self.tasks):
             return False
+        count = len(self.tasks) - len(kept)
         self.save(kept)
+        logging.info("Trash cleanup removed %d records", count)
         return True
 
     def save(self, tasks):
         atomic_write(self.path, encode(tasks))
         self.tasks = tasks
+
+def retained(tasks, clock):
+    # Scan in bounded groups, with one atomic replacement for the JSON list.
+    kept = []
+    for offset in range(0, len(tasks), 500):
+        kept.extend(t for t in tasks[offset:offset + 500] if not t.expired(clock))
+    return kept

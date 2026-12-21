@@ -102,14 +102,16 @@ class MaintenanceTests(unittest.TestCase):
         job.check(datetime(2028, 2, 29, 23, 59))
         self.assertEqual(len(decode(self.path.read_bytes())), 3)
         job.check(datetime(2028, 3, 1, 0, 0))
-        self.assertEqual(decode(self.path.read_bytes()), [self.t, new])
+        self.assertEqual(decode(self.path.read_bytes()), [self.t, old, new])
+        self.assertFalse(old.expired(datetime.fromisoformat("2028-03-31T04:59:58+00:00")))
+        self.assertTrue(old.expired(datetime.fromisoformat("2028-03-31T04:59:59+00:00")))
         job.check(datetime(2028, 9, 9, 9, 10))
         self.assertEqual(decode(self.path.read_bytes()), [self.t])
         self.send.assert_not_called()
 
     def test_open_window_holds_writer_lock_and_runs_cleanup(self):
         store = self.store()
-        old = replace(self.t, deleted_at="2028-02-03T10:00:00")
+        old = replace(self.t, deleted_at="2028-01-30T10:00:00")
         store.save([old])
         self.assertFalse(cleanup(self.path, date(2028, 3, 1)))
         self.assertEqual(decode(self.path.read_bytes()), [old])
@@ -235,3 +237,30 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(custom_alert_hours(self.clock.replace(hour=22)))
         self.assertFalse(custom_alert_hours(self.clock.replace(hour=6)))
         self.assertTrue(custom_alert_hours(self.clock.replace(hour=7)))
+
+    def test_bulk_expiry_and_project_permissions(self):
+        store = self.store()
+        ws = Workspace(store)
+        ws.set_retention(14)
+        store.save([self.t, Task("Other", now(), project="Restricted")])
+        for task in store.tasks.copy():
+            ws.apply(task, None)
+        first, second = store.tasks
+        self.assertEqual((first.deleted_by, first.retention_days), ("Me", 14))
+        ws.account("Admin", "Admin", "owner-test")
+        ws.account("Lee", "Edit", "reader-test", {"Restricted": "Hidden"})
+        ws.login("Lee", "reader-test")
+        self.assertEqual(ws.visible(True), [first])
+        with self.assertRaises(PermissionError):
+            ws.bulk_trash([first, second], True)
+        self.assertEqual(store.tasks, [first, second])
+        ws.login("Admin", "owner-test")
+        ws.bulk_trash([first, second])
+        self.assertEqual(len(ws.visible()), 2)
+        self.assertFalse(ws.visible()[0].deleted_by)
+        with self.assertRaises(ValueError):
+            ws.bulk_trash([first, second], True)
+        for task in store.tasks.copy():
+            ws.apply(task, None)
+        ws.bulk_trash(store.tasks, True)
+        self.assertFalse(store.tasks)
