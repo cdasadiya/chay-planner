@@ -93,7 +93,7 @@ class Dashboard(Gtk.ApplicationWindow):
         body.set_hexpand(True)
         self.add(line(self.side_panel, body, spacing=0))
         banner = styled(box(spacing=4), "banner")
-        banner.connect("size-allocate", lambda w, rect: self.mark(w, "wide", rect.width > 865))
+        banner.connect("size-allocate", self.fit_banner)
         self.today = label("", "date")
         banner.add(line(glyph("calendar", 16, "#336b60"), self.today))
         self.scope = small("Today", "heading")
@@ -161,6 +161,13 @@ class Dashboard(Gtk.ApplicationWindow):
         self.refresh()
         self.timer = GLib.timeout_add_seconds(1, self.tick)
         self.connect("destroy", self.shutdown)
+
+    def fit_banner(self, banner, rect):
+        self.mark(banner, "wide", rect.width > 865)
+        self.mark(banner, "narrow", rect.width < 560)
+        hint = "Add a task" if rect.width < 620 else "Add a task, e.g. Submit deck by Friday 4pm #work"
+        if self.entry.get_placeholder_text() != hint:
+            self.entry.set_placeholder_text(hint)
 
     def shutdown(self, *_):
         self.alive = False

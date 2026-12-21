@@ -87,7 +87,7 @@ flowchart TD
 
 Local profiles cannot protect files from the Linux account that owns them. Limit filesystem access and encrypt backups. Removal preserves home data. Purging a task leaves independent snapshots intact. A damaged inbox may block summaries. Stop both processes, preserve the file for diagnosis and move it aside before restarting. This resets history and deduplication.
 
-This offline build has no Chrome subscription, service worker, PWA or push gateway. Banners depend on the logged-in desktop. Sleeping through a scheduled minute skips it. A crash between sending and recording can repeat a banner. Use a landscape desktop at least 1024 pixels wide.
+This offline build has no Chrome subscription, service worker, PWA or push gateway. Banners depend on the logged-in desktop. Sleeping through a scheduled minute skips it. A crash between sending and recording can repeat a banner. The dashboard supports 768×1024 portrait and 800×600 landscape displays at standard text scale. Collapse the sidebar with Ctrl+B for more space.
 
 ## Contributing
 

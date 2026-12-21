@@ -29,16 +29,11 @@ jobs:
           trap 'kill "$shell_pid" || true' EXIT
           gdbus wait --session --timeout 30 org.gnome.Shell
           # A private session bus has no systemd user manager to activate the proxy.
-          unit=$(find /usr/lib/systemd/user -iname '*shell*notification*.service' -print -quit)
-          if [ -n "$unit" ]; then
-            cat "$unit"
-            read -ra proxy <<< "$(sed -n 's/^ExecStart=//p' "$unit")"
-            "${proxy[@]}" &
-          else
-            find /usr/share/gnome-shell -iname '*notification*'
-            gjs -m /usr/share/gnome-shell/org.gnome.Shell.Notifications &
-          fi
+          gjs -m /usr/share/gnome-shell/org.gnome.Shell.Notifications &
           gdbus wait --session --timeout 30 org.freedesktop.Notifications
+          timeout 30 bash -c 'until gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.GetServerInformation 2>/dev/null; do sleep 1; done'
           /usr/bin/python3 - <<'PY'
           from maintenance import Gio, send_notification
           bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -47,7 +42,25 @@ jobs:
               Gio.DBusCallFlags.NONE, 5000, None).unpack()
           print(result)
           assert "gnome" in result[0].lower()
-          send_notification(bus, "Chay Planner", "Ubuntu desktop verification")
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from maintenance import Schedule
+          from tasks import Store, Task, now
+          with TemporaryDirectory() as folder:
+              path = Path(folder) / "tasks.json"
+              store = Store(path)
+              store.save([Task("Verify GNOME notification", now())])
+              store.close()
+              sent = []
+              def deliver(title, body):
+                  send_notification(bus, title, body)
+                  sent.append(title)
+              clock = datetime(2028, 2, 29, 4, 15, tzinfo=timezone.utc)
+              for _ in range(2):
+                  Schedule(path, deliver).check(clock)
+              assert len(sent) == 1, sent
+              print("GNOME acknowledged the daily digest once", sent)
           PY
           chay-planner &
           app_pid=$!

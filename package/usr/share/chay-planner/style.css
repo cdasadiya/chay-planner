@@ -46,6 +46,7 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
   color: #153e35;
 }
 .banner.wide { background-size: auto 100%; }
+.banner.narrow { background-size: 42% 100%; }
 .date { font-size: 9pt; font-weight: 700; letter-spacing: 1px; color: #32665a; }
 .heading { font-weight: 800; font-size: 24pt; letter-spacing: -1px; }
 .counts { margin-top: 6px; font-size: 10.5pt; }
