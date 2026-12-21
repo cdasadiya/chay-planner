@@ -46,7 +46,7 @@
 Close any running version. [Build the package](#build-and-test) or use a copy of the 2.5 Debian package. From the directory containing the file, run
 
 ```sh
-sudo apt install ./chay-planner_2.5.1-1_all.deb
+sudo apt install ./chay-planner_2.5.2-1_all.deb
 chay-planner
 ```
 
@@ -192,6 +192,8 @@ Use the settings button for light or dark mode, accent color, compact rows, pars
 
 ### Import a batch
 
+CSV color and priority names ignore case and surrounding spaces. Red and Pink map to Rose, Orange and Yellow to Amber, Green to Teal and Purple to Violet. Leave a color blank for Teal. Priorities are High, Medium (default) and Low.
+
 1. Choose **Download CSV template** under **Add new task** or **Import & export**. The template is included in the app and works offline.
 2. Keep the header and replace both examples with your own tasks, one per row. Only `title` is required. Use `YYYY-MM-DD` for `due`, `HH:MM` for `deadline_time`, and `High`, `Medium` or `Low` for priority.
 3. Save as a comma-separated UTF-8 CSV. Choose **Import tasks**, select the file, review the count and sample titles, then confirm once. An invalid row stops the batch before any tasks are added.
@@ -221,9 +223,9 @@ From a checkout of this version, run
 
 ```sh
 ./build.sh
-dpkg-deb --info dist/chay-planner_2.5.1-1_all.deb
-dpkg-deb --contents dist/chay-planner_2.5.1-1_all.deb
-sudo apt install ./dist/chay-planner_2.5.1-1_all.deb
+dpkg-deb --info dist/chay-planner_2.5.2-1_all.deb
+dpkg-deb --contents dist/chay-planner_2.5.2-1_all.deb
+sudo apt install ./dist/chay-planner_2.5.2-1_all.deb
 ```
 
 The [build script](build.sh) stages the [package metadata](package/DEBIAN/control), executable, modules, theme, graphics, [desktop entry](package/usr/share/applications/chay-planner.desktop), [login entry](package/etc/xdg/autostart/chay-planner-reminders.desktop) and icon. It runs `dpkg-deb --build --root-owner-group -Zxz` without root privileges. The [repository](https://github.com/cdasadiya/chay-planner) excludes generated packages.
