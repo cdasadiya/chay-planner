@@ -50,7 +50,7 @@ class Editor:
         self.notes = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, editable=editable,
                                   left_margin=8, right_margin=8, top_margin=8)
         self.notes.get_buffer().set_text(task.notes)
-        self.due = entry(task.due, "YYYY-MM-DD", 11)
+        self.due = entry("" if task.undated else task.due, "YYYY-MM-DD", 11)
         self.deadline = entry(task.deadline_time, "23:59", 6)
         self.time = entry(task.time, "HH:MM", 6)
         self.minutes = spin(task.minutes, 1440)
@@ -69,12 +69,14 @@ class Editor:
             label("Created " + task.created_at[:16].replace("T", " "), "caption")))
         picker = button(symbol("x-office-calendar"), "Choose date",
                         lambda: calendar_picker(self.window, self.due))
+        self.muted = Gtk.CheckButton(label="Mute this task in reminders and summaries", active=task.muted)
         self.page("Schedule", box(
             line(field("Deadline date · required", line(self.due, picker)),
-                 field("Due by · HH:MM", self.deadline)),
+                 field("Due by · HH:MM", line(self.deadline,
+                    button(symbol("alarm"), "Pick time", self.pick_time)))),
             line(field("Time block start · optional", self.time), field("Minutes", self.minutes)),
             line(field("Repeat every", self.interval), field("Unit", self.repeat), self.habit),
-            field("Time reminder · local time", self.reminder),
+            self.muted, field("Time reminder · local time", self.reminder),
             button(label("Set reminder at start"), "Use the scheduled start", self.at_start),
             field("Place reminder", self.place),
             label("Use an exact Wi-Fi name or check in from the sidebar.", "caption"),
@@ -172,6 +174,19 @@ class Editor:
                                base64.b64encode(data).decode()])
             self.render_files()
 
+    def pick_time(self):
+        window = popup(self.window, "Pick deadline time", "Set time")
+        try:
+            value = datetime.strptime(self.deadline.get_text(), "%H:%M")
+        except ValueError:
+            value = datetime.now().replace(hour=23, minute=59)
+        hour, minute = spin(value.hour, 23, 0), spin(value.minute, 59, 0)
+        window.get_content_area().add(line(field("Hour", hour), field("Minute", minute)))
+        window.show_all()
+        if window.run() == Gtk.ResponseType.OK:
+            self.deadline.set_text(f"{hour.get_value_as_int():02d}:{minute.get_value_as_int():02d}")
+        window.destroy()
+
     def result(self):
         task = self.task
         if self.completed.get_active() != task.completed:
@@ -189,7 +204,7 @@ class Editor:
             comments.append(f"{now()[:16].replace('T', ' ')}  ·  {self.user}  ·  {title_from(self.comment)}")
         buffer = self.notes.get_buffer()
         return replace(task, title=title_from(self.title), notes=buffer.get_text(*buffer.get_bounds(), True),
-                       due=title_from(self.due), deadline_time=title_from(self.deadline),
+                       due=title_from(self.due), undated=False, muted=self.muted.get_active(), deadline_time=title_from(self.deadline),
                        time=title_from(self.time), minutes=self.minutes.get_value_as_int(),
                        priority=self.priority.get_active_text(), color=self.color.get_active_text(),
                        reminder=title_from(self.reminder), place=title_from(self.place),

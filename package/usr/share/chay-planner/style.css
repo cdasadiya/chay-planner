@@ -212,3 +212,11 @@ entry.search:focus, entry.new:focus { border-color: #239680; box-shadow: 0 0 0 2
 #notification-settings.dark { background: #172421; color: #e8f2ef; }
 #notification-settings.dark .settings-card { background: #21332e; border-color: #364c45; }
 #notification-settings.dark .option-detail, #notification-settings.dark .caption { color: #b2c9c0; }
+.timestamp.today { color: #a34e0d; }
+.timestamp.tomorrow { color: #806109; }
+.timestamp.future { color: #265fc3; }
+.timestamp.complete { color: #087963; }
+#chay-planner.dark .timestamp.today { color: #ffb780; }
+#chay-planner.dark .timestamp.tomorrow { color: #ffe780; }
+#chay-planner.dark .timestamp.future { color: #93caff; }
+#chay-planner.dark .timestamp.complete { color: #83dfc5; }

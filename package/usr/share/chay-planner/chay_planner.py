@@ -13,7 +13,9 @@ from widgets import (Gdk, GdkPixbuf, GLib, Gtk, HERE, ICON, alert, box, button, 
 from audio import record
 from editor import Editor
 from maintenance import custom_alert_hours, send_notification
-from notification_ui import NotificationDialog
+from notification_ui import NotificationDialog, centre
+from inbox import history
+from notifications import Digest
 from planner import SCOPES, Workspace, in_scope
 from tasks import ORDERS, Store, Task, next_month, now, quick_add, select
 from tools_ui import (ACCENTS, Focus, accounts, data_dialog, import_tasks, template_link, login, plan_day, preferences,
@@ -75,6 +77,9 @@ class Dashboard(Gtk.ApplicationWindow):
         header.pack_end(button(symbol("preferences-system"), "Preferences", lambda: preferences(self)))
         header.pack_end(button(line(symbol("alarm"), self.timer_text), "Focus & progress", self.focus.show))
         header.pack_end(button(symbol("bookmark-new"), "Save current view", lambda: save_search(self)))
+        self.unread = label("")
+        header.pack_end(button(line(symbol("preferences-system-notifications"), self.unread, spacing=2),
+                               "Notification centre", lambda: guarded(self, lambda: centre(self))))
         header.pack_end(self.search)
         self.set_titlebar(header)
 
@@ -374,7 +379,15 @@ class Dashboard(Gtk.ApplicationWindow):
             self.cursor = date(y, m + 1, 1)
         self.refresh()
 
+    def update_badge(self):
+        try:
+            count = sum(fresh for _, _, fresh in history(self.ws))
+            self.unread.set_text(str(count) if count else "")
+        except (OSError, ValueError):
+            self.unread.set_text("!")
+
     def refresh(self, reset=True):
+        self.update_badge()
         self.day = date.today()
         self.today.set_text(self.day.strftime("%A, %B %-d").upper())
         tasks = self.ws.visible()
@@ -599,7 +612,7 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def notify(self, title, message):
         app = self.get_application()
-        if app and app.get_dbus_connection():
+        if app and app.get_dbus_connection() and Digest.load(self.ws.config, self.ws.user).desktop:
             send_notification(app.get_dbus_connection(), title, message, wait=False)
 
     def scan(self):
@@ -651,6 +664,8 @@ class Dashboard(Gtk.ApplicationWindow):
         if (self.ticks % 30 == 0 and self.ws.prefs.get("wifi") and not self.scanning
                 and any(t.place and not t.completed for t in self.ws.visible())):
             self.scan()
+        if self.ticks % 15 == 0:
+            self.update_badge()
         self.ticks += 1
         if self.ticks % 10 != 1 or self.busy:
             return True
@@ -669,7 +684,7 @@ class Dashboard(Gtk.ApplicationWindow):
         for task in self.ws.alerts(datetime.now(), place):
             if not custom_alert_hours(datetime.now(), self.ws.schedule):
                 break
-            self.notify("Chay Planner reminder", task.title)
+            self.notify("Chay Planner reminder", f"{task.title} · {task.due} {task.deadline_time or '23:59'}")
             dialog = popup(self, "Task reminder", "Dismiss")
             dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label(f"Snooze {snooze} min")
             dialog.get_content_area().add(box(small(task.title, "column-title"),

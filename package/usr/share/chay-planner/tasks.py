@@ -53,6 +53,8 @@ class Task:
     due: str = field(default_factory=today_iso)
     deadline_time: str = ""
     deleted_at: str = ""
+    muted: bool = False
+    undated: bool = False
     deleted_by: str = ""
     retention_days: int = 30
     time: str = ""
@@ -96,7 +98,7 @@ class Task:
         datetime.fromisoformat(self.created_at)
         if self.completed:
             datetime.fromisoformat(self.completed_at)
-        if not self.due or date.fromisoformat(self.due).isoformat() != self.due:
+        if (not self.due and not self.undated) or (self.due and date.fromisoformat(self.due).isoformat() != self.due):
             raise ValueError("A deadline date is required. Use YYYY-MM-DD.")
         if self.deadline_time:
             if not re.fullmatch(r"[0-9]{2}:[0-9]{2}", self.deadline_time):
@@ -149,7 +151,7 @@ class Task:
         return self.expiry().timestamp() <= clock.timestamp()
 
     def overdue(self, clock):
-        if self.completed or self.deleted_at:
+        if self.completed or self.deleted_at or self.undated:
             return False
         end = datetime.fromisoformat(self.due + "T" + (self.deadline_time or "23:59"))
         return clock.replace(second=0, microsecond=0, tzinfo=None) > end
@@ -163,7 +165,7 @@ class Task:
             return False
         if self.completed:
             return self.completed_at[:10] == today or self.due == today
-        return self.due <= today
+        return self.undated or self.due <= today
 
     def log(self, actor, message):
         return replace(self, history=self.history + [f"{now()[:16].replace('T', ' ')}  ·  {actor}  ·  {message}"])
@@ -280,7 +282,7 @@ def select(tasks, day=None, status="All", query="", order="Newest first", includ
     elif order == "Priority":
         rows.sort(key=lambda row: PRIORITIES.index(row[1].priority))
     elif order == "Due date":
-        rows.sort(key=lambda row: (row[1].due, row[1].deadline_time or "23:59", row[1].time))
+        rows.sort(key=lambda row: (row[1].undated, row[1].due, row[1].deadline_time or "23:59", row[1].time))
     return pending, done, rows
 
 
@@ -308,11 +310,11 @@ def parse_items(items):
     for item in items:
         if not isinstance(item, dict):
             raise ValueError("Expected a task object")
-        if item.get("due") in (None, ""):
+        if item.get("due") in (None, "") and not item.get("undated"):
             # Before 2.1 tasks could be unscheduled. Do not backdate pending work.
             completed = item.get("completed_at")
-            default = completed[:10] if isinstance(completed, str) else today_iso()
-            item = dict(item, due=default)
+            default = completed[:10] if isinstance(completed, str) else ""
+            item = dict(item, due=default, undated=not bool(completed))
         tasks.append(Task(**item))
     if len({t.id for t in tasks}) != len(tasks):
         raise ValueError("Duplicate task IDs")
@@ -375,7 +377,7 @@ class Store:
         else:
             if source != self.path:
                 self.save(self.tasks)
-            elif any("id" not in item or "deleted_at" not in item or not item.get("due")
+            elif any("id" not in item or "deleted_at" not in item or (not item.get("due") and not item.get("undated"))
                      for item in items):
                 # Preserve the user's previous JSON verbatim before adding IDs or deadlines.
                 backup = self.path.with_name("before-upgrade-" + uid()[:12] + ".json")

@@ -43,7 +43,7 @@ def in_scope(task, scope, user, today, group=None, clock=None):
     if scope == "Today":
         return task.on_dashboard(today)
     if scope == "Upcoming":
-        return not task.completed and task.due > today
+        return not task.completed and not task.undated and task.due > today
     if scope == "Overdue":
         return task.overdue(clock or datetime.combine(date.fromisoformat(today), datetime.now().time()))
     if scope == "Completed":
@@ -114,16 +114,20 @@ class Workspace:
     def personal_alerts(self):
         return PersonalAlerts.load(self.prefs)
 
-    def save_notifications(self, schedule, personal):
+    def save_notifications(self, schedule, personal, digest=None):
         if not self.user or (not self.admin and schedule != self.schedule):
             raise PermissionError("Only administrators can change the shared schedule")
         if not isinstance(schedule, NotificationSchedule) or not isinstance(personal, PersonalAlerts):
             raise ValueError("Invalid notification settings")
         # Commit both sets of options in a single atomic workspace update.
         prefs = {**self.prefs, "notifications": asdict(personal)}
+        if digest is not None:
+            prefs["digest"] = asdict(digest)
         changes = {"preferences": {**self.config["preferences"], self.user: prefs}}
         if self.admin:
             changes["notifications"] = asdict(schedule)
+            if digest is not None:
+                changes["default_daily"] = self.config.get("default_daily", "notifications" not in self.config)
         self.configure(**changes)
 
     def account(self, name, role, password="", overrides=None, remove=False):
@@ -291,7 +295,7 @@ class Workspace:
         alerts = self.prefs.get("alerts", {}).copy()
         result = []
         for task in self.visible():
-            if task.completed or not (task.reminder or task.place):
+            if task.completed or task.muted or not (task.reminder or task.place):
                 continue
             rule = [task.reminder, task.place]
             state = alerts.get(task.id, {})

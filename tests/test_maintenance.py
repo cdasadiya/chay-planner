@@ -132,6 +132,7 @@ class MaintenanceTests(unittest.TestCase):
         self.send.assert_not_called()
 
     def test_full_daily_schedule_and_restart(self):
+        self.path.with_name("workspace.json").write_text('{"profiles":{},"notifications":{"interval":3}}')
         self.path.write_bytes(encode([self.t]))
         midnight = self.clock.replace(hour=0)
         job = Schedule(self.path, self.send)
@@ -160,12 +161,13 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("2028-02-29 12:00", result)
         self.assertNotIn(self.t.title, result)
         self.path.write_bytes(encode([self.t]))
-        self.path.with_name("workspace.json").write_text('{"profiles":{"Lee":{}}}')
+        self.path.with_name("workspace.json").write_text('{"profiles":{"Lee":{"role":"Read"}},"notifications":{"interval":3}}')
         Schedule(self.path, self.send).check(self.clock)
         self.assertIn("sign in", self.send.call_args.args[1])
         self.assertNotIn("2028", self.send.call_args.args[1])
 
     def test_empty_slot_and_delivery_failure(self):
+        self.path.with_name("workspace.json").write_text('{"profiles":{},"notifications":{"interval":3}}')
         self.path.write_bytes(b"[]")
         job = Schedule(self.path, self.send)
         job.check(self.clock)
@@ -190,7 +192,9 @@ class MaintenanceTests(unittest.TestCase):
         self.path.write_bytes(raw)
         store = self.store()
         self.assertEqual(next(self.path.parent.glob("before-upgrade-*.json")).read_bytes(), raw)
-        self.assertEqual(store.tasks[0].due, date.today().isoformat())
+        self.assertEqual(store.tasks[0].due, "")
+        self.assertTrue(store.tasks[0].undated)
+        self.assertFalse(store.tasks[0].overdue(self.clock))
         self.assertEqual(store.tasks[0].id, "a"*32)
         self.assertEqual(decode(self.path.read_bytes()), store.tasks)
         for suffix in ("csv", "json"):

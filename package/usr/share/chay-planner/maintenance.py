@@ -9,6 +9,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
+from inbox import deliver
 from notifications import NotificationSchedule
 from tasks import atomic_write, decode, encode, retained
 
@@ -29,17 +30,21 @@ def custom_alert_hours(clock, schedule=DEFAULT_SCHEDULE):
 
 
 def summary(tasks, clock, private=False):
-    pending = [task for task in tasks if not task.completed and not task.deleted_at]
+    pending = [task for task in tasks if not task.completed and not task.deleted_at and not task.muted and not task.undated]
     if not pending:
         return None
     if private:
         return "Open Chay Planner and sign in to review your pending tasks."
     late = sum(t.overdue(clock) for t in pending)
     today = sum(t.due == clock.date().isoformat() and not t.overdue(clock) for t in pending)
+    tomorrow = sum((datetime.fromisoformat(t.due).date() - clock.date()).days == 1 for t in pending)
+    high = sum(t.priority == "High" for t in pending)
+    later = len(pending) - late - today - tomorrow
     first = min(pending, key=lambda t: (t.due, t.deadline_time or "23:59"))
     nearest = first.due + " " + (first.deadline_time or "23:59")
     noun = "task" if len(pending) == 1 else "tasks"
     return (f"{len(pending)} pending {noun} · {late} overdue · {today} due today\n"
+            f"{tomorrow} tomorrow · {later} later · {high} high priority\n"
             f"Earliest deadline  {nearest}")
 
 
@@ -104,15 +109,11 @@ class Schedule:
             raise ValueError("Invalid workspace settings")
         schedule = NotificationSchedule.load(config)
         current = slot(clock, schedule)
-        if not current or current == self.last:
-            return
-        private = bool(config["profiles"])
-        body = summary(decode(self.path.read_bytes()), clock, private)
-        if body:
-            title = "Chay Planner · Last check-in" if clock.strftime("%H:%M") == schedule.end else "Chay Planner · Pending tasks"
-            self.send(title, body)
-        self.last = current
-        atomic_write(self.stamp, current.encode())
+        deliver(self.path, config, schedule, clock, current if current != self.last else None,
+                self.send, summary)
+        if current and current != self.last:
+            self.last = current
+            atomic_write(self.stamp, current.encode())
 
 
 def main():
