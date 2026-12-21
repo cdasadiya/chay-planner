@@ -27,6 +27,8 @@
 | **Personalization** | Choose a light or dark theme, accent color and compact rows. Use keyboard shortcuts or optional offline dictation. |
 | **Data** | Recover tasks from Trash, make backups and move tasks between JSON, CSV and Markdown. |
 
+**2.5.1 · Small screens** · The dashboard opens within the monitor work area. Search and view selectors share a row above the daily counts. Use **Ctrl+B** for a wider task list. [See the 768×1024 portrait layout](docs/screenshots/portrait.png).
+
 **New in 2.5** · Recover multiple tasks together, set a retention period and review deadline summaries in the notification centre. See [architecture, deployment and rollback](docs/ARCHITECTURE.md) before upgrading.
 
 | Create a task | Edit details | Review reminders |
@@ -232,6 +234,16 @@ Run the automated suite from the repository root in a graphical session. GTK tes
 PYTHONPATH=package/usr/share/chay-planner /usr/bin/python3 -B -m unittest discover -s tests -v
 desktop-file-validate package/usr/share/applications/chay-planner.desktop
 desktop-file-validate package/etc/xdg/autostart/chay-planner-reminders.desktop
+```
+
+The [Ubuntu GNOME workflow](.github/workflows/ubuntu-gnome.yml) installs the Debian package on Ubuntu 24.04, starts GNOME Shell on a virtual X11 display, checks scheduled delivery through the GNOME notification service and resizes the running app. It then runs the GTK regression suite in a separate virtual display. These checks do not cover Wayland, physical displays or lock-screen policy.
+
+To exercise short and portrait displays locally with the optional `xvfb` and `xauth` packages, run the following from the repository root.
+
+```bash
+export PYTHONPATH="$PWD/package/usr/share/chay-planner"
+xvfb-run -a -s '-screen 0 800x600x24' /usr/bin/python3 -m unittest discover -s tests -v
+xvfb-run -a -s '-screen 0 768x1024x24' /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
 The validator is part of `desktop-file-utils`. Tests use disposable task files. The [scheduler tests](tests/test_maintenance.py) simulate each minute of a day, delivery failures, restarts, quiet hours, leap days, missed months and the year boundary. No system clock changes are needed.
