@@ -6,7 +6,7 @@ from shutil import which
 from planner import ROLES, stats
 from tasks import atomic_write, encode
 from transfer import export_tasks, read_tasks, split_list
-from widgets import (Gtk, alert, box, button, choices, choose_file, confirm, entry, field,
+from widgets import (HERE, Gtk, alert, box, button, choices, choose_file, confirm, entry, field,
                      guarded, label, line, popup, run, scroll, small, spin, title_from)
 
 ACCENTS = {"Forest": "#087963", "Ocean": "#265fc3", "Plum": "#8045ae", "Berry": "#b13963"}
@@ -132,6 +132,16 @@ def data_dialog(ui):
     window = popup(ui, "Import, export & backups", None, 500)
     ws = ui.ws
 
+    def template():
+        path = choose_file(window, "Save task template", "task-template.csv")
+        if path:
+            if path.resolve().parent == ui.store.path.parent.resolve():
+                raise ValueError("Save the template outside the planner data directory.")
+            if path.suffix.lower() != ".csv":
+                raise ValueError("Use a .csv filename.")
+            atomic_write(path, (HERE / "task-template.csv").read_bytes())
+            alert(window, "Template saved", "Replace the two example rows with your tasks, then choose Import tasks.", Gtk.MessageType.INFO)
+
     def export(ext):
         path = choose_file(window, "Export tasks", "chay-planner." + ext)
         if path:
@@ -147,10 +157,15 @@ def data_dialog(ui):
         if restore and path.suffix.lower() != ".json":
             raise ValueError("Choose a .json backup")
         tasks = read_tasks(path)
+        if not restore and not tasks:
+            raise ValueError("No tasks to import.")
         action = "Restore" if restore else "Import"
         message = (f"Replace your list with {len(tasks)} tasks?" if restore
                    else f"Add {len(tasks)} tasks to your existing list?")
-        if confirm(window, action + " tasks", message + " Your current tasks will be backed up.", action):
+        preview = "\n".join("• " + task.title[:48] for task in tasks[:4])
+        if len(tasks) > 4:
+            preview += f"\n… and {len(tasks) - 4} more"
+        if confirm(window, action + " tasks", message + "\n" + preview, action):
             ws.import_tasks(tasks, restore)
             ui.change_scope("All tasks")
             window.response(Gtk.ResponseType.CANCEL)
@@ -163,15 +178,26 @@ def data_dialog(ui):
         alert(window, "Task backup saved", str(path), Gtk.MessageType.INFO)
 
     area = window.get_content_area()
+    area.add(label("Batch import", "column-title"))
+    area.add(label("Replace the example rows with one task per row. Only title is required.", "caption"))
+    download = button(label("Save CSV template"), "Save a reusable task template",
+                      lambda: guarded(window, template))
+    if ws.admin:
+        area.add(line(download, button(label("Import tasks…"), "Append tasks",
+                                       lambda: guarded(window, lambda: load(False)))))
+        area.add(label("CSV, JSON or Markdown · Existing tasks are backed up before import.", "caption"))
+    else:
+        area.add(download)
+        area.add(label("An administrator can import the completed file.", "caption"))
+    area.add(Gtk.Separator())
     area.add(label("Export all tasks visible to this profile", "column-title"))
     for ext, caption in (("json", "JSON  ·  Full tasks, files and history"),
                          ("csv", "CSV  ·  Core fields and notes"),
                          ("md", "Markdown  ·  Titles and checklist steps")):
         area.add(button(label(caption), "Export " + ext, lambda x=ext: guarded(window, lambda: export(x))))
     if ws.admin:
-        area.add(label("Administrator tools", "column-title"))
-        area.add(line(button(label("Import"), "Append tasks", lambda: guarded(window, lambda: load(False))),
-                      button(label("Back up now"), "Local task backup", lambda: guarded(window, backup)),
+        area.add(label("Backups", "column-title"))
+        area.add(line(button(label("Back up now"), "Local task backup", lambda: guarded(window, backup)),
                       button(label("Restore"), "Replace tasks from JSON",
                              lambda: guarded(window, lambda: load(True)))))
         area.add(label("Backups exclude profile passwords and preferences.", "caption"))

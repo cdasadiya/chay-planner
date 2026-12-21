@@ -44,17 +44,34 @@ def read_tasks(path):
     text = path.read_text(encoding="utf-8-sig")
     tasks = []
     if path.suffix.lower() == ".csv":
-        for row in csv.DictReader(io.StringIO(text)):
-            fields = {key: re.sub(r"^'(?=[=@+\-\t])", "", value)
-                      for key, value in row.items() if key in COLUMNS and value}
-            fields.setdefault("created_at", now())
-            fields["completed"] = fields.get("completed", "").lower() in ("true", "yes", "1", "x")
-            if fields["completed"]:
-                fields.setdefault("completed_at", now())
-                fields.setdefault("due", fields["completed_at"][:10])
-            fields["minutes"] = int(fields.get("minutes", "30"))
-            fields["tags"] = split_list(fields.get("tags", ""))
-            tasks.append(Task(**fields))
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        names = [name.strip().lower() for name in reader.fieldnames or []]
+        if "title" not in names or len(set(names)) != len(names):
+            raise ValueError("Use unique CSV headers including title. Start with the task template.")
+        reader.fieldnames = names
+        try:
+            for row in reader:
+                if None in row:
+                    raise ValueError("Too many columns. Quote fields containing commas.")
+                if not any(v and v.strip() for v in row.values()):
+                    continue
+                fields = {key: re.sub(r"^'(?=[=@+\-\t])", "", value)
+                          for key, value in row.items() if key in COLUMNS and value}
+                if not fields.get("title", "").strip():
+                    raise ValueError("A task title is required.")
+                fields.setdefault("created_at", now())
+                status = fields.get("completed", "").strip().lower()
+                if status not in ("", "true", "yes", "1", "x", "completed", "false", "no", "0", "pending"):
+                    raise ValueError("Use true or false for completed.")
+                fields["completed"] = status in ("true", "yes", "1", "x", "completed")
+                if fields["completed"]:
+                    fields.setdefault("completed_at", now())
+                    fields.setdefault("due", fields["completed_at"][:10])
+                fields["minutes"] = int(fields.get("minutes", "30"))
+                fields["tags"] = split_list(fields.get("tags", ""))
+                tasks.append(Task(**fields))
+        except (ValueError, csv.Error) as error:
+            raise ValueError(f"CSV line {reader.line_num} — {error}") from error
     elif path.suffix.lower() == ".md":
         for line in text.splitlines():
             match = re.fullmatch(r"(\s*)[-*+] \[([ xX])\]\s+(.+)", line)
