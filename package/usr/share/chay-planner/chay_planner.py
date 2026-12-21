@@ -132,7 +132,7 @@ class Dashboard(Gtk.ApplicationWindow):
         self.selected_trash = set()
         self.selection = label("0 selected")
         self.trash_actions = line(self.selection,
-            button(label("Restore selected"), "Restore selected tasks", lambda: self.bulk(False)),
+            button(label("Restore"), "Restore selected tasks", lambda: self.bulk(False)),
             button(label("Delete selected"), "Permanently delete selected", lambda: self.bulk(True)),
             button(label("Empty Trash"), "Delete all editable trashed tasks", lambda: self.bulk(True, True)))
         self.trash_actions.show_all()

@@ -139,7 +139,7 @@ Keep the window open or minimized for individual time and place reminders. Choos
 > [!IMPORTANT]
 > Each task expires **30 elapsed days after deletion** by default. An administrator can change **Trash → Retention** for future deletions. Startup and daily checks remove expired items. An offline computer catches up on the next run. Restore before expiry.
 
-Select rows for **Restore selected** or **Delete selected**. **Empty Trash** includes every editable deleted task, even those hidden by search. Permanent deletion requires confirmation. [Review the confirmation](docs/screenshots/delete.png) or [see the restore result](docs/screenshots/restored.png).
+Select rows for **Restore** or **Delete selected**. **Empty Trash** includes every editable deleted task, even those hidden by search. Permanent deletion requires confirmation. [Review the confirmation](docs/screenshots/delete.png) or [see the restore result](docs/screenshots/restored.png).
 
 ## Views and search
 
