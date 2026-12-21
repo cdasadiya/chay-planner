@@ -47,7 +47,8 @@ class Dashboard(Gtk.ApplicationWindow):
         self.busy = False
         screen = self.get_display().get_primary_monitor() or self.get_display().get_monitor(0)
         area = screen.get_workarea()
-        self.set_default_size(min(1110, area.width - 32), min(730, area.height - 88))
+        self.narrow_monitor = area.width < 900
+        self.set_default_size(min(1110, area.width - 64), min(730, area.height - 100))
         self.set_size_request(600, 480)
         self.set_icon_from_file(str(ICON))
         self.set_name("chay-planner")
@@ -238,7 +239,7 @@ class Dashboard(Gtk.ApplicationWindow):
 
     def navigation(self, tasks):
         collapsed = self.ws.prefs.get("sidebar_collapsed", False)
-        self.side_panel.set_size_request(64 if collapsed else 222, -1)
+        self.side_panel.set_size_request(64 if collapsed else 192 if self.narrow_monitor else 222, -1)
         self.mark(self.side_panel, "rail", collapsed)
         self.brand.set_visible(not collapsed)
         hint = "Open sidebar" if collapsed else "Close sidebar"

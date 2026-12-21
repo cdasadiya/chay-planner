@@ -23,7 +23,7 @@ jobs:
           set -eu
           export XDG_RUNTIME_DIR=$(mktemp -d)
           gnome-shell --version
-          xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- bash -eu <<'SESSION'
+          xvfb-run -a -s '-screen 0 768x1024x24' dbus-run-session -- bash -eu <<'SESSION'
           gnome-shell --x11 --replace &
           shell_pid=$!
           trap 'kill "$shell_pid" || true' EXIT
@@ -66,6 +66,10 @@ jobs:
           app_pid=$!
           window=$(timeout 20 xdotool search --sync --onlyvisible --pid "$app_pid" --name 'Chay Planner' | head -1)
           test -n "$window"
+          sleep 1
+          xdotool getwindowgeometry "$window"
+          width=$(xdotool getwindowgeometry --shell "$window" | sed -n "s/^WIDTH=//p")
+          test "$width" -le 768
           xdotool windowsize "$window" 768 920
           sleep 2
           xdotool getwindowgeometry "$window"
